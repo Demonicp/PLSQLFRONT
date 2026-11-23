@@ -1,0 +1,4 @@
+allowBuilds:
+  oracledb: true
+  sharp: false
+  unrs-resolver: false
