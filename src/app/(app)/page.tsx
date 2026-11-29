@@ -13,6 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import { getRepository } from "@/lib/data";
+import { requireSesionConEntidad } from "@/lib/auth/dal";
 import { formatDateLong, formatDayNumber, formatDateTime, formatMonth, formatTime, formatWeekday, initials } from "@/lib/format";
 import { PageHeader } from "@/components/common/page-header";
 import { KpiCard } from "@/components/common/kpi-card";
@@ -38,22 +39,36 @@ export const metadata: Metadata = {
 };
 
 export default async function DashboardPage() {
+  const sesion = await requireSesionConEntidad();
   const repository = getRepository();
-  const data = await repository.getDashboard();
+  const esGlobal = sesion.rol === "ADMIN" || sesion.rol === "RECEPCION";
+  const opciones =
+    sesion.rol === "PACIENTE"
+      ? { pacienteId: sesion.idEntidad }
+      : sesion.rol === "MEDICO"
+        ? { medicoId: sesion.idEntidad }
+        : undefined;
+  const data = await repository.getDashboard(opciones);
   const now = new Date().toISOString();
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow={formatDateLong(now)}
-        title="Buenos días, equipo MediCitas"
-        description="Este es el pulso de la clínica hoy: agenda, consultas, recetas y alertas de inventario en un solo vistazo."
+        title={esGlobal ? "Buenos días, equipo MediCitas" : `Hola, ${sesion.nombre}`}
+        description={
+          esGlobal
+            ? "Este es el pulso de la clínica hoy: agenda, consultas, recetas y alertas de inventario en un solo vistazo."
+            : "Tus citas, recetas y agenda en un solo vistazo."
+        }
         actions={
           <>
-            <ButtonLink href="/agendas" variant="outline">
-              <CalendarDays className="size-4" />
-              Ver agendas
-            </ButtonLink>
+            {esGlobal ? (
+              <ButtonLink href="/agendas" variant="outline">
+                <CalendarDays className="size-4" />
+                Ver agendas
+              </ButtonLink>
+            ) : null}
             <ButtonLink href="/citas/nueva">
               <CalendarPlus className="size-4" />
               Nueva cita
@@ -62,7 +77,7 @@ export default async function DashboardPage() {
         }
       />
 
-      {(data.stockCritico > 0 || data.recetasPendientes > 0) && (
+      {esGlobal && (data.stockCritico > 0 || data.recetasPendientes > 0) && (
         <div className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-900 sm:flex-row sm:items-center">
           <div className="flex items-start gap-2 sm:items-center">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 sm:mt-0" />
@@ -88,27 +103,39 @@ export default async function DashboardPage() {
           icon={CalendarClock}
           tone="teal"
         />
-        <KpiCard
-          label="Pacientes activos"
-          value={data.pacientesActivos}
-          hint="Con atención en los últimos 12 meses"
-          icon={Users}
-          tone="blue"
-        />
-        <KpiCard
-          label="Recetas pendientes"
-          value={data.recetasPendientes}
-          hint="Listas para dispensar en farmacia"
-          icon={Pill}
-          tone="amber"
-        />
-        <KpiCard
-          label="Stock crítico"
-          value={data.stockCritico}
-          hint={`${data.medicosActivos} médicos disponibles`}
-          icon={AlertTriangle}
-          tone="rose"
-        />
+        {esGlobal ? (
+          <>
+            <KpiCard
+              label="Pacientes activos"
+              value={data.pacientesActivos}
+              hint="Con atención en los últimos 12 meses"
+              icon={Users}
+              tone="blue"
+            />
+            <KpiCard
+              label="Recetas pendientes"
+              value={data.recetasPendientes}
+              hint="Listas para dispensar en farmacia"
+              icon={Pill}
+              tone="amber"
+            />
+            <KpiCard
+              label="Stock crítico"
+              value={data.stockCritico}
+              hint={`${data.medicosActivos} médicos disponibles`}
+              icon={AlertTriangle}
+              tone="rose"
+            />
+          </>
+        ) : (
+          <KpiCard
+            label="Recetas pendientes"
+            value={data.recetasPendientes}
+            hint="Tus recetas pendientes de dispensar"
+            icon={Pill}
+            tone="amber"
+          />
+        )}
       </div>
 
       <div className="grid gap-6 xl:grid-cols-3">
@@ -118,10 +145,12 @@ export default async function DashboardPage() {
               <CardTitle>Citas por especialidad</CardTitle>
               <CardDescription>Distribución de la demanda en el periodo actual</CardDescription>
             </div>
-            <ButtonLink href="/reportes" variant="ghost" size="sm">
-              Ver reportes
-              <ArrowUpRight className="size-3.5" />
-            </ButtonLink>
+            {esGlobal || sesion.rol === "MEDICO" ? (
+              <ButtonLink href="/reportes" variant="ghost" size="sm">
+                Ver reportes
+                <ArrowUpRight className="size-3.5" />
+              </ButtonLink>
+            ) : null}
           </CardHeader>
           <CardContent>
             <EspecialidadChart data={data.citasPorEspecialidad} />
@@ -231,6 +260,7 @@ export default async function DashboardPage() {
         </Card>
 
         <div className="space-y-6">
+          {esGlobal ? (
           <Card>
             <CardHeader className="flex-row items-start justify-between gap-2">
               <div>
@@ -269,6 +299,7 @@ export default async function DashboardPage() {
               )}
             </CardContent>
           </Card>
+          ) : null}
 
           <Card>
             <CardHeader>
@@ -276,12 +307,21 @@ export default async function DashboardPage() {
               <CardDescription>Las tareas más frecuentes del día</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-2">
-              {[
-                { href: "/citas/nueva", label: "Agendar cita", icon: CalendarPlus },
-                { href: "/consultas", label: "Registrar consulta", icon: Stethoscope },
-                { href: "/recetas/nueva", label: "Emitir receta", icon: ClipboardList },
-                { href: "/farmacia", label: "Dispensar recetas", icon: Pill },
-              ].map((item) => {
+              {(esGlobal
+                ? [
+                    { href: "/citas/nueva", label: "Agendar cita", icon: CalendarPlus },
+                    { href: "/consultas", label: "Registrar consulta", icon: Stethoscope },
+                    { href: "/recetas/nueva", label: "Emitir receta", icon: ClipboardList },
+                    { href: "/farmacia", label: "Dispensar recetas", icon: Pill },
+                  ]
+                : sesion.rol === "MEDICO"
+                  ? [
+                      { href: "/citas/nueva", label: "Agendar cita", icon: CalendarPlus },
+                      { href: "/consultas", label: "Registrar consulta", icon: Stethoscope },
+                      { href: "/recetas/nueva", label: "Emitir receta", icon: ClipboardList },
+                    ]
+                  : [{ href: "/citas/nueva", label: "Agendar cita", icon: CalendarPlus }]
+              ).map((item) => {
                 const Icon = item.icon;
                 return (
                   <Link
@@ -302,6 +342,7 @@ export default async function DashboardPage() {
         </div>
       </div>
 
+      {esGlobal ? (
       <Card>
         <CardHeader>
           <CardTitle>Actividad reciente</CardTitle>
@@ -335,6 +376,7 @@ export default async function DashboardPage() {
           )}
         </CardContent>
       </Card>
+      ) : null}
     </div>
   );
 }

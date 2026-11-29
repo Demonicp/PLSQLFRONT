@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Database, HeartPulse, Server, Sparkles } from "lucide-react";
 import type { DataSource, RolPreview } from "@/lib/domain/types";
 import { roleLabel } from "@/lib/domain/roles";
+import { HOME_BY_ROLE } from "@/lib/auth/access";
 import { visibleGroups } from "@/components/layout/nav";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -22,7 +23,7 @@ export function NavContent({ role, mode, onNavigate }: NavContentProps) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-16 items-center gap-3 border-b border-sidebar-border px-5">
-        <Link href="/" onClick={onNavigate} className="flex items-center gap-3">
+        <Link href={HOME_BY_ROLE[role]} onClick={onNavigate} className="flex items-center gap-3">
           <span className="flex size-10 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-500 to-sky-600 text-white shadow-sm">
             <HeartPulse className="size-5" />
           </span>

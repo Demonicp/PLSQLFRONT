@@ -1,7 +1,14 @@
 import "server-only";
 
+import { BIND_OUT, NUMBER, STRING } from "oracledb";
 import { withOracleConnection } from "@/lib/db/oracle";
 import { dateKey } from "@/lib/format";
+import {
+  DURACION_CITA_MINUTOS,
+  cuposDelBloque,
+  cuposTotales as contarCupos,
+  type BloqueCita,
+} from "@/lib/domain/agenda";
 import {
   citaEstadoFromDb,
   citaEstadoToDb,
@@ -13,19 +20,37 @@ import type {
   AppRepository,
   Auditoria,
   AuditoriaFiltros,
+  CancelarCitaInput,
   Cita,
   CitaFiltros,
   DashboardData,
   Historia,
   HistoriaFiltros,
+  LoginInput,
   Medicamento,
   Medico,
+  NuevaCitaInput,
   Paciente,
+  PacienteFiltros,
   Receta,
   RecetaFiltros,
   RecetaItem,
   ReporteData,
+  RolSesion,
+  Sesion,
 } from "@/lib/domain/types";
+
+function friendlyOracleError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (message.includes("ORA-20010")) return "Ese horario acaba de ser ocupado. Elige otro.";
+  if (message.includes("ORA-20011")) return "La agenda seleccionada ya no existe.";
+  if (message.includes("ORA-20012")) return "La cita indicada no existe.";
+  if (message.includes("ORA-20013")) return "No se puede cancelar esta cita.";
+  if (message.includes("ORA-20001")) return "Usuario o contraseña incorrectos.";
+  if (message.includes("ORA-20002")) return "Usuario bloqueado. Contacta al administrador.";
+  if (message.includes("ORA-20003")) return "Usuario inactivo. Contacta al administrador.";
+  return message;
+}
 
 type Row = Record<string, unknown>;
 
@@ -43,6 +68,21 @@ function optionalNumber(value: unknown): number | undefined {
 
 function oracleDate(column: string): string {
   return `TO_CHAR(${column}, 'YYYY-MM-DD"T"HH24:MI:SS') || '-05:00'`;
+}
+
+function oracleLocalDate(iso: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Bogota",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    hourCycle: "h23",
+  }).formatToParts(new Date(iso));
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "00";
+  return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}:00`;
 }
 
 function mapCita(row: Row): Cita {
@@ -74,10 +114,10 @@ const CITA_SELECT = `
     p.CORREO AS PACIENTE_CORREO,
     a.ID_MEDICO,
     m.NOMBRES || ' ' || m.APELLIDOS AS MEDICO_NOMBRE,
-    NVL(esp.NOMBRE, 'Sin especialidad') AS ESPECIALIDAD,
+    NVL(esp.VALOR, 'Sin especialidad') AS ESPECIALIDAD,
     a.ID_AGENDA,
-    ${oracleDate("a.FECHA_HORA_INICIO")} AS FECHA_HORA,
-    ${oracleDate("a.FECHA_HORA_FIN")} AS FECHA_FIN,
+    ${oracleDate("c.FECHA_HORA_INICIO")} AS FECHA_HORA,
+    ${oracleDate("c.FECHA_HORA_FIN")} AS FECHA_FIN,
     ${oracleDate("c.FECHA_REGISTRO")} AS FECHA_REGISTRO,
     c.ID_ESTADO,
     h.ID_HISTORIA
@@ -89,6 +129,14 @@ const CITA_SELECT = `
   LEFT JOIN TBL_HISTORIAS_CLINICAS h ON h.ID_CITA = c.ID_CITA
 `;
 
+async function fetchCita(id: number): Promise<Cita | null> {
+  const rows = await withOracleConnection(async (connection) => {
+    const result = await connection.execute(`${CITA_SELECT} WHERE c.ID_CITA = :id`, { id });
+    return (result.rows ?? []) as Row[];
+  });
+  return rows[0] ? mapCita(rows[0]) : null;
+}
+
 const RECETA_SELECT = `
   SELECT
     r.ID_RECETA,
@@ -98,7 +146,7 @@ const RECETA_SELECT = `
     p.NOMBRES || ' ' || p.APELLIDOS AS PACIENTE_NOMBRE,
     a.ID_MEDICO,
     m.NOMBRES || ' ' || m.APELLIDOS AS MEDICO_NOMBRE,
-    NVL(esp.NOMBRE, 'Sin especialidad') AS ESPECIALIDAD,
+    NVL(esp.VALOR, 'Sin especialidad') AS ESPECIALIDAD,
     ${oracleDate("r.FECHA_EMISION")} AS FECHA_EMISION,
     r.ID_ESTADO
   FROM TBL_RECETAS_MEDICAS r
@@ -188,6 +236,55 @@ function writeUnavailable(): never {
 export const oracleRepository: AppRepository = {
   mode: "oracle",
 
+  async login(input: LoginInput): Promise<Sesion> {
+    try {
+      const result = await withOracleConnection((connection) =>
+        connection.execute(
+          `BEGIN PKG_SEGURIDAD.PRO_INICIAR_SESION(:usuario, :contrasena, :id, :rol, :entidad, :nombre); END;`,
+          {
+            usuario: input.usuario,
+            contrasena: input.contrasena,
+            id: { dir: BIND_OUT, type: NUMBER },
+            rol: { dir: BIND_OUT, type: STRING, maxSize: 30 },
+            entidad: { dir: BIND_OUT, type: NUMBER },
+            nombre: { dir: BIND_OUT, type: STRING, maxSize: 200 },
+          }
+        )
+      );
+
+      const out = result.outBinds as {
+        id?: number;
+        rol?: string;
+        entidad?: number | null;
+        nombre?: string | null;
+      };
+
+      if (!out.id || !out.rol) {
+        throw new Error("Credenciales inválidas.");
+      }
+
+      return {
+        idUsuario: Number(out.id),
+        usuario: input.usuario,
+        rol: out.rol as RolSesion,
+        idEntidad: out.entidad ? Number(out.entidad) : undefined,
+        nombre: out.nombre ?? input.usuario,
+      };
+    } catch (error) {
+      throw new Error(friendlyOracleError(error));
+    }
+  },
+
+  async cerrarSesion(idUsuario: number): Promise<void> {
+    try {
+      await withOracleConnection((connection) =>
+        connection.execute(`BEGIN PKG_SEGURIDAD.PRO_CERRAR_SESION(:id); END;`, { id: idUsuario })
+      );
+    } catch {
+      // El cierre de sesión local no debe fallar por la auditoría.
+    }
+  },
+
   async getCitas(filtros?: CitaFiltros): Promise<Cita[]> {
     const where: string[] = [];
     const binds: Record<string, unknown> = {};
@@ -205,11 +302,11 @@ export const oracleRepository: AppRepository = {
       binds.pacienteId = filtros.pacienteId;
     }
     if (filtros?.desde) {
-      where.push("TRUNC(a.FECHA_HORA_INICIO) >= TO_DATE(:desde, 'YYYY-MM-DD')");
+      where.push("TRUNC(c.FECHA_HORA_INICIO) >= TO_DATE(:desde, 'YYYY-MM-DD')");
       binds.desde = filtros.desde;
     }
     if (filtros?.hasta) {
-      where.push("TRUNC(a.FECHA_HORA_INICIO) <= TO_DATE(:hasta, 'YYYY-MM-DD')");
+      where.push("TRUNC(c.FECHA_HORA_INICIO) <= TO_DATE(:hasta, 'YYYY-MM-DD')");
       binds.hasta = filtros.hasta;
     }
     if (filtros?.texto) {
@@ -221,7 +318,7 @@ export const oracleRepository: AppRepository = {
 
     const rows = await withOracleConnection(async (connection) => {
       const result = await connection.execute(
-        `${CITA_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY a.FECHA_HORA_INICIO DESC`,
+        `${CITA_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY c.FECHA_HORA_INICIO DESC`,
         binds
       );
       return (result.rows ?? []) as Row[];
@@ -231,11 +328,7 @@ export const oracleRepository: AppRepository = {
   },
 
   async getCita(id: number): Promise<Cita | null> {
-    const rows = await withOracleConnection(async (connection) => {
-      const result = await connection.execute(`${CITA_SELECT} WHERE c.ID_CITA = :id`, { id });
-      return (result.rows ?? []) as Row[];
-    });
-    return rows[0] ? mapCita(rows[0]) : null;
+    return fetchCita(id);
   },
 
   async getAgendas(filtros?: { medicoId?: number; desde?: string; hasta?: string }): Promise<Agenda[]> {
@@ -254,28 +347,19 @@ export const oracleRepository: AppRepository = {
       binds.hasta = filtros.hasta;
     }
 
-    const rows = await withOracleConnection(async (connection) => {
+    const bloques = await withOracleConnection(async (connection) => {
       const result = await connection.execute(
         `SELECT
            a.ID_AGENDA,
            a.ID_MEDICO,
+           a.ID_ESTADO,
            m.NOMBRES || ' ' || m.APELLIDOS AS MEDICO_NOMBRE,
-           NVL(esp.NOMBRE, 'Sin especialidad') AS ESPECIALIDAD,
+           NVL(esp.VALOR, 'Sin especialidad') AS ESPECIALIDAD,
            ${oracleDate("a.FECHA_HORA_INICIO")} AS INICIO,
-           ${oracleDate("a.FECHA_HORA_FIN")} AS FIN,
-           ac.ID_CITA,
-           p.NOMBRES || ' ' || p.APELLIDOS AS PACIENTE_NOMBRE
+           ${oracleDate("a.FECHA_HORA_FIN")} AS FIN
          FROM TBL_AGENDAS_MEDICOS a
          JOIN TBL_MEDICOS m ON m.ID_MEDICO = a.ID_MEDICO
          LEFT JOIN TBL_PARAMETROS esp ON esp.ID_PARAMETRO = m.ID_ESPECIALIDAD
-         LEFT JOIN (
-           SELECT ID_AGENDA, MAX(ID_CITA) AS ID_CITA
-           FROM TBL_CITAS
-           WHERE ID_ESTADO IN (3, 4)
-           GROUP BY ID_AGENDA
-         ) ac ON ac.ID_AGENDA = a.ID_AGENDA
-         LEFT JOIN TBL_CITAS c ON c.ID_CITA = ac.ID_CITA
-         LEFT JOIN TBL_PACIENTES p ON p.ID_PACIENTE = c.ID_PACIENTE
          ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
          ORDER BY a.FECHA_HORA_INICIO`,
         binds
@@ -283,24 +367,97 @@ export const oracleRepository: AppRepository = {
       return (result.rows ?? []) as Row[];
     });
 
-    return rows.map((row) => {
-      const disponible = !row.ID_CITA;
+    const citasWhere: string[] = ["c.ID_ESTADO IN (3, 23)"];
+    const citasBinds: Record<string, unknown> = {};
+    if (filtros?.medicoId) {
+      citasWhere.push("a.ID_MEDICO = :medicoId");
+      citasBinds.medicoId = filtros.medicoId;
+    }
+    if (filtros?.desde) {
+      citasWhere.push("TRUNC(a.FECHA_HORA_INICIO) >= TO_DATE(:desde, 'YYYY-MM-DD')");
+      citasBinds.desde = filtros.desde;
+    }
+    if (filtros?.hasta) {
+      citasWhere.push("TRUNC(a.FECHA_HORA_INICIO) <= TO_DATE(:hasta, 'YYYY-MM-DD')");
+      citasBinds.hasta = filtros.hasta;
+    }
+
+    const citas = await withOracleConnection(async (connection) => {
+      const result = await connection.execute(
+        `SELECT
+           c.ID_CITA,
+           c.ID_AGENDA,
+           ${oracleDate("c.FECHA_HORA_INICIO")} AS INICIO,
+           ${oracleDate("c.FECHA_HORA_FIN")} AS FIN,
+           p.NOMBRES || ' ' || p.APELLIDOS AS PACIENTE_NOMBRE
+         FROM TBL_CITAS c
+         JOIN TBL_AGENDAS_MEDICOS a ON a.ID_AGENDA = c.ID_AGENDA
+         JOIN TBL_PACIENTES p ON p.ID_PACIENTE = c.ID_PACIENTE
+         WHERE ${citasWhere.join(" AND ")}
+         ORDER BY c.FECHA_HORA_INICIO`,
+        citasBinds
+      );
+      return (result.rows ?? []) as Row[];
+    });
+
+    const porAgenda = new Map<number, BloqueCita[]>();
+    citas.forEach((row) => {
+      const id = numberValue(row.ID_AGENDA);
+      const lista = porAgenda.get(id) ?? [];
+      lista.push({
+        id: numberValue(row.ID_CITA),
+        inicio: text(row.INICIO),
+        fin: text(row.FIN),
+        pacienteNombre: text(row.PACIENTE_NOMBRE) || undefined,
+      });
+      porAgenda.set(id, lista);
+    });
+
+    return bloques.map((row) => {
+      const id = numberValue(row.ID_AGENDA);
+      const inicio = text(row.INICIO);
+      const fin = text(row.FIN);
+      const citasBloque = porAgenda.get(id) ?? [];
+      const cupos = cuposDelBloque(inicio, fin, citasBloque);
+      const estadoNum = numberValue(row.ID_ESTADO);
+      const bloqueada = estadoNum === 62 || estadoNum === 63;
+      const disponible = !bloqueada && cupos.length > 0;
+
       return {
-        id: numberValue(row.ID_AGENDA),
+        id,
         medicoId: numberValue(row.ID_MEDICO),
         medicoNombre: text(row.MEDICO_NOMBRE),
         especialidad: text(row.ESPECIALIDAD) || "Sin especialidad",
-        inicio: text(row.INICIO),
-        fin: text(row.FIN),
-        estado: disponible ? "DISPONIBLE" : "OCUPADA",
+        inicio,
+        fin,
+        estado: bloqueada ? "BLOQUEADA" : disponible ? "DISPONIBLE" : "OCUPADA",
         disponible,
-        citaId: optionalNumber(row.ID_CITA),
-        pacienteNombre: text(row.PACIENTE_NOMBRE) || undefined,
+        duracionMinutos: DURACION_CITA_MINUTOS,
+        cupos,
+        cuposLibres: cupos.length,
+        cuposTotales: contarCupos(inicio, fin),
+        citas: citasBloque,
+        citaId: citasBloque[0]?.id,
+        pacienteNombre: citasBloque[0]?.pacienteNombre,
       };
     });
   },
 
-  async getPacientes(): Promise<Paciente[]> {
+  async getPacientes(filtros?: PacienteFiltros): Promise<Paciente[]> {
+    const where: string[] = [];
+    const binds: Record<string, unknown> = {};
+    if (filtros?.medicoId) {
+      where.push(
+        `p.ID_PACIENTE IN (
+           SELECT c.ID_PACIENTE
+             FROM TBL_CITAS c
+             JOIN TBL_AGENDAS_MEDICOS a ON a.ID_AGENDA = c.ID_AGENDA
+            WHERE a.ID_MEDICO = :medicoId
+         )`
+      );
+      binds.medicoId = filtros.medicoId;
+    }
+
     const rows = await withOracleConnection(async (connection) => {
       const result = await connection.execute(
         `SELECT
@@ -308,15 +465,17 @@ export const oracleRepository: AppRepository = {
            p.ID_USUARIO,
            p.NOMBRES,
            p.APELLIDOS,
-           NVL(g.NOMBRE, 'No registra') AS GENERO,
-           NVL(s.NOMBRE, 'No registra') AS GRUPO_SANGUINEO,
+           NVL(g.VALOR, 'No registra') AS GENERO,
+           NVL(s.VALOR, 'No registra') AS GRUPO_SANGUINEO,
            TO_CHAR(p.FECHA_NACIMIENTO, 'YYYY-MM-DD') || 'T00:00:00-05:00' AS FECHA_NACIMIENTO,
            NVL(p.CORREO, '') AS CORREO,
            p.TELEFONO
          FROM TBL_PACIENTES p
          LEFT JOIN TBL_PARAMETROS g ON g.ID_PARAMETRO = p.ID_GENERO
          LEFT JOIN TBL_PARAMETROS s ON s.ID_PARAMETRO = p.GRUPO_SANGUINEO
-         ORDER BY p.APELLIDOS, p.NOMBRES`
+         ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+         ORDER BY p.APELLIDOS, p.NOMBRES`,
+        binds
       );
       return (result.rows ?? []) as Row[];
     });
@@ -344,7 +503,7 @@ export const oracleRepository: AppRepository = {
            m.NOMBRES,
            m.APELLIDOS,
            m.ID_ESPECIALIDAD,
-           NVL(esp.NOMBRE, 'Sin especialidad') AS ESPECIALIDAD,
+           NVL(esp.VALOR, 'Sin especialidad') AS ESPECIALIDAD,
            m.TARJETA_PROFESIONAL,
            NVL(m.CORREO, '') AS CORREO,
            m.TELEFONO
@@ -396,7 +555,7 @@ export const oracleRepository: AppRepository = {
            p.NOMBRES || ' ' || p.APELLIDOS AS PACIENTE_NOMBRE,
            a.ID_MEDICO,
            m.NOMBRES || ' ' || m.APELLIDOS AS MEDICO_NOMBRE,
-           NVL(esp.NOMBRE, 'Sin especialidad') AS ESPECIALIDAD,
+           NVL(esp.VALOR, 'Sin especialidad') AS ESPECIALIDAD,
            ${oracleDate("h.FECHA_ATENCION")} AS FECHA_ATENCION,
            h.DIAGNOSTICO,
            NVL(h.NOTAS_MEDICAS, '') AS NOTAS_MEDICAS,
@@ -441,13 +600,26 @@ export const oracleRepository: AppRepository = {
     const where: string[] = [];
     const binds: Record<string, unknown> = {};
     if (filtros?.estado) {
-      const estadoMap = { PENDIENTE: 3, DISPENSADA: 4, ANULADA: 5 };
-      where.push("r.ID_ESTADO = :estado");
-      binds.estado = estadoMap[filtros.estado];
+      const estadoMap: Record<string, number[]> = {
+        PENDIENTE: [29, 30],
+        DISPENSADA: [31],
+        ANULADA: [32],
+      };
+      const ids = estadoMap[filtros.estado] ?? [29, 30];
+      const nombres = ids.map((valor, index) => {
+        const key = `estado${index}`;
+        binds[key] = valor;
+        return `:${key}`;
+      });
+      where.push(`r.ID_ESTADO IN (${nombres.join(", ")})`);
     }
     if (filtros?.pacienteId) {
       where.push("c.ID_PACIENTE = :pacienteId");
       binds.pacienteId = filtros.pacienteId;
+    }
+    if (filtros?.medicoId) {
+      where.push("a.ID_MEDICO = :medicoId");
+      binds.medicoId = filtros.medicoId;
     }
     if (filtros?.texto) {
       where.push(
@@ -484,7 +656,7 @@ export const oracleRepository: AppRepository = {
         `SELECT
            med.ID_MEDICAMENTO,
            med.NOMBRE,
-           NVL(t.NOMBRE, 'Sin tipo') AS TIPO,
+           NVL(t.VALOR, 'Sin tipo') AS TIPO,
            NVL(med.DESCRIPCION, '') AS DESCRIPCION,
            NVL(med.PRESENTACION, '') AS PRESENTACION,
            med.STOCK_DISPONIBLE,
@@ -557,13 +729,17 @@ export const oracleRepository: AppRepository = {
     }));
   },
 
-  async getDashboard(): Promise<DashboardData> {
+  async getDashboard(opciones?: { pacienteId?: number; medicoId?: number }): Promise<DashboardData> {
     const [citas, recetas, medicamentos, auditoria, pacientes, medicos] = await Promise.all([
-      this.getCitas(),
-      this.getRecetas({ estado: "PENDIENTE" }),
+      this.getCitas({ pacienteId: opciones?.pacienteId, medicoId: opciones?.medicoId }),
+      this.getRecetas({
+        estado: "PENDIENTE",
+        pacienteId: opciones?.pacienteId,
+        medicoId: opciones?.medicoId,
+      }),
       this.getMedicamentos(),
       this.getAuditoria(),
-      this.getPacientes(),
+      this.getPacientes(opciones?.medicoId ? { medicoId: opciones.medicoId } : undefined),
       this.getMedicos(),
     ]);
 
@@ -608,10 +784,14 @@ export const oracleRepository: AppRepository = {
     };
   },
 
-  async getReportes(desde: string, hasta: string): Promise<ReporteData> {
+  async getReportes(
+    desde: string,
+    hasta: string,
+    opciones?: { medicoId?: number }
+  ): Promise<ReporteData> {
     const [citas, recetas] = await Promise.all([
-      this.getCitas({ desde, hasta }),
-      this.getRecetas(),
+      this.getCitas({ desde, hasta, medicoId: opciones?.medicoId }),
+      this.getRecetas({ medicoId: opciones?.medicoId }),
     ]);
 
     const completadas = citas.filter((cita) => cita.estado === "COMPLETADA").length;
@@ -666,12 +846,48 @@ export const oracleRepository: AppRepository = {
     };
   },
 
-  async crearCita(): Promise<Cita> {
-    return writeUnavailable();
+  async crearCita(input: NuevaCitaInput): Promise<Cita> {
+    try {
+      const result = await withOracleConnection((connection) =>
+        connection.execute(
+          `BEGIN PKG_CITAS.PRO_RESERVAR_CITA(:paciente, :agenda, :inicio, :motivo, :actor, :id); END;`,
+          {
+            paciente: input.pacienteId,
+            agenda: input.agendaId,
+            inicio: oracleLocalDate(input.inicio),
+            motivo: input.motivo ?? null,
+            actor: "web",
+            id: { dir: BIND_OUT, type: NUMBER },
+          }
+        )
+      );
+
+      const out = result.outBinds as { id?: number };
+      const cita = out.id ? await fetchCita(Number(out.id)) : null;
+      if (!cita) {
+        throw new Error("La cita se creó pero no se pudo recuperar.");
+      }
+      return cita;
+    } catch (error) {
+      throw new Error(friendlyOracleError(error));
+    }
   },
 
-  async cancelarCita(): Promise<void> {
-    writeUnavailable();
+  async cancelarCita(input: CancelarCitaInput): Promise<void> {
+    try {
+      await withOracleConnection((connection) =>
+        connection.execute(
+          `BEGIN PKG_CITAS.PRO_CANCELAR_CITA(:id, :motivo, :actor); END;`,
+          {
+            id: input.citaId,
+            motivo: input.motivo ?? null,
+            actor: "web",
+          }
+        )
+      );
+    } catch (error) {
+      throw new Error(friendlyOracleError(error));
+    }
   },
 
   async cancelarCitas(): Promise<number> {

@@ -6,7 +6,7 @@ Aplicación web para la gestión de citas médicas del proyecto **PL/SQL** (Orac
 
 - Node.js 24.x
 - pnpm 11.x (**solo pnpm**: no usar npm, npx, yarn ni bun)
-- Opcional: Oracle XE local con el esquema `PROYECTOPLSQL` para lecturas reales
+- Oracle XE local con el esquema `PROYECTOPLSQL` (login por roles y módulo de citas real)
 
 ## Arranque
 
@@ -32,8 +32,8 @@ Abre [http://localhost:3000](http://localhost:3000).
 | --- | --- | --- |
 | `DATA_SOURCE` | `mock` (por defecto) / `oracle` | Origen de los datos |
 
-- **mock**: datos simulados en memoria (`src/lib/data/mock/`). Las escrituras (crear/cancelar cita, registrar consulta, emitir y dispensar recetas) funcionan y se registran en auditoría. El estado se restablece al recargar el servidor o desde el menú de usuario → *Reiniciar datos demo*.
-- **oracle**: lecturas reales por `SELECT` sobre las tablas `TBL_*`. Las escrituras lanzan un error amigable porque todavía no existen los paquetes PL/SQL del backend.
+- **mock**: datos simulados en memoria (`src/lib/data/mock/`). Todas las acciones funcionan y se registran en auditoría. El estado se restablece al recargar el servidor o desde el menú de usuario → *Reiniciar datos demo*.
+- **oracle**: datos reales. Login por roles y citas (HU01/HU02) llaman a `PKG_SEGURIDAD` y `PKG_CITAS`; consultas, recetas y cancelación masiva aún no tienen paquete y muestran un error amigable.
 
 Configura las variables copiando el archivo de ejemplo:
 
@@ -41,17 +41,30 @@ Configura las variables copiando el archivo de ejemplo:
 cp .env.local.example .env.local
 ```
 
-Luego completa `ORACLE_PASSWORD` y ejecuta `pnpm db:check`. Más detalle en [`docs/ORACLE_NEXTJS.md`](docs/ORACLE_NEXTJS.md).
+Completa `ORACLE_PASSWORD` y `AUTH_SECRET`, y ejecuta `pnpm db:check`. Más detalle en [`docs/ORACLE_NEXTJS.md`](docs/ORACLE_NEXTJS.md).
+
+### Credenciales de prueba (Oracle)
+
+| Rol | Usuario | Clave |
+| --- | --- | --- |
+| Administrador | `ADMIN` | `TU_CLAVE` |
+| Recepción | `RECEPCION` | `TU_CLAVE` |
+| Médico | `dr.jhon.cano` | `TU_CLAVE` |
+| Paciente | `sergio.rivera` | `TU_CLAVE` |
+| Farmacéutico | `FARMACEUTICO01` | `TU_CLAVE` |
+| Auditor | `AUDITOR` | `TU_CLAVE` |
+
+En modo `mock`: `admin.demo`, `medico.demo`, `paciente.demo`, `farmaceutico.demo`, `recepcion.demo`, `auditor.demo` — clave `demo1234`.
 
 ## Funcionalidades
 
 | Ruta | Pantalla |
 | --- | --- |
 | `/` | Dashboard con KPIs, gráficas y alertas |
-| `/login` | Login visual (sin autenticación real) |
-| `/citas`, `/citas/nueva` | Gestión y agendado de citas |
+| `/login` | Inicio de sesión por roles |
+| `/citas`, `/citas/nueva` | Gestión y agendado por hora de inicio (citas de 1.5 h) |
 | `/citas/cancelacion-masiva` | Cancelar todas las citas de un médico en una fecha |
-| `/agendas` | Disponibilidad de cupos por día |
+| `/agendas` | Bloques de jornada y cupos de 1.5 h por día |
 | `/consultas`, `/consultas/nueva` | Registro de consultas |
 | `/historias`, `/historias/[id]` | Historias clínicas y su detalle |
 | `/recetas`, `/recetas/nueva`, `/recetas/[id]` | Prescripciones médicas |
@@ -61,27 +74,34 @@ Luego completa `ORACLE_PASSWORD` y ejecuta `pnpm db:check`. Más detalle en [`do
 | `/auditoria` | Trazabilidad de acciones |
 | `/seguridad` | Matriz de roles y permisos |
 
-## Roles de vista previa
+## Autenticación y roles
 
-El selector del encabezado cambia la cookie `medicitas_preview_role` y filtra el menú lateral.
-Roles: `PACIENTE`, `MEDICO`, `RECEPCION`, `FARMACEUTICO`, `ADMIN`, `AUDITOR`.
-**No hay autenticación**: todas las rutas siguen siendo accesibles escribiendo la URL.
+El login valida contra `TBL_USUARIOS` mediante `PKG_SEGURIDAD.PRO_INICIAR_SESION` (contraseña con
+SHA-256 y bloqueo tras 3 intentos fallidos). La sesión se guarda en la cookie firmada con HMAC
+`medicitas_session` (`src/lib/auth/token.ts`).
+
+- `src/proxy.ts` (en Next 16 el middleware se llama *Proxy*) redirige a `/login` si no hay sesión y a
+  `/sin-acceso` si el rol no tiene permiso para la ruta.
+- Cada *Server Action* vuelve a validar el rol con `requireRol` (`src/lib/auth/dal.ts`).
+- Roles: `PACIENTE`, `MEDICO`, `RECEPCION`, `FARMACEUTICO`, `ADMIN`, `AUDITOR`.
 
 ## Estructura
 
 ```
 src/
+  proxy.ts      gate de sesión y permisos (Next 16 Proxy)
   app/
-    (app)/      rutas protegidas visualmente + AppShell
+    (app)/      rutas autenticadas + AppShell + /sin-acceso
     (auth)/     login
-    actions/    Server Actions (zod + revalidatePath)
+    actions/    Server Actions (zod + requireRol + revalidatePath)
     api/health  diagnóstico
   components/
     common/     tabla, KPI, badges, empty states
-    layout/     sidebar, topbar, navegación, selector de rol
+    layout/     sidebar, topbar, navegación
     citas|consultas|historias|recetas|farmacia|reportes|…
     ui/         shadcn (Base UI)
   lib/
+    auth/       token HMAC, sesión, matriz de acceso, DAL
     data/       mock y oracle repository + fixtures
     db/         pool Oracle (thin)
     domain/     tipos, estados, roles
@@ -89,5 +109,18 @@ src/
 scripts/
   check-db.mjs  verificación de Oracle
 docs/
+  ARQUITECTURA.md    # flujo frontend → Server Actions → Oracle
   ORACLE_NEXTJS.md
 ```
+
+## Documentación
+
+- [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md): cómo se comunican el frontend y el backend (Server Actions, repositorios, sesión, parámetros y errores).
+- [`docs/ORACLE_NEXTJS.md`](docs/ORACLE_NEXTJS.md): conexión con Oracle, variables de entorno, tablas y diagnóstico.
+- [`../PLSQLBACK/README.md`](../PLSQLBACK/README.md): estructura del backend PL/SQL, despliegue y pruebas.
+
+## Backend PL/SQL
+
+Los scripts viven en `../PLSQLBACK` (`01_ddl`, `02_paquetes`, `03_procedimientos`, `04_triggers`,
+`05_datos`, `99_pruebas`). Orden de despliegue: `CreacioProyecto.sql` → `02_secuencias.sql` →
+`PRO_REG_AUDITORIA` → `PKG_SEGURIDAD` → `PKG_CITAS` → triggers → `datos.sql` → pruebas.

@@ -100,7 +100,16 @@ export function NuevaConsultaForm({
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Select value={citaId} onValueChange={(value) => setCitaId(value ?? "")}>
+            <Select
+              value={citaId}
+              onValueChange={(value) => setCitaId(value ?? "")}
+              items={Object.fromEntries(
+                citas.map((item) => [
+                  String(item.id),
+                  `${item.pacienteNombre} · ${item.medicoNombre} · ${formatDayNumber(item.fechaHora)} ${formatMonth(item.fechaHora)} ${formatTime(item.fechaHora)}`,
+                ])
+              )}
+            >
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Selecciona una cita pendiente…" />
               </SelectTrigger>

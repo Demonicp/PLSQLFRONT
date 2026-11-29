@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getRepository } from "@/lib/data";
+import { requireRol } from "@/lib/auth/dal";
 import type { ActionResult, ConsultaInput } from "@/lib/domain/types";
 
 const consultaSchema = z.object({
@@ -13,6 +14,7 @@ const consultaSchema = z.object({
 });
 
 export async function registrarConsultaAction(input: ConsultaInput): Promise<ActionResult> {
+  const sesion = await requireRol(["ADMIN", "MEDICO"]);
   const parsed = consultaSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -22,6 +24,13 @@ export async function registrarConsultaAction(input: ConsultaInput): Promise<Act
   }
 
   try {
+    if (sesion.rol === "MEDICO") {
+      const cita = await getRepository().getCita(parsed.data.citaId);
+      if (!cita || cita.medicoId !== sesion.idEntidad) {
+        return { ok: false, message: "Solo puedes registrar consultas de tus citas." };
+      }
+    }
+
     const historia = await getRepository().registrarConsulta(parsed.data);
     revalidatePath("/");
     revalidatePath("/citas");

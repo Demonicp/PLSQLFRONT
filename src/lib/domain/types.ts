@@ -13,6 +13,22 @@ export type RolPreview =
   | "ADMIN"
   | "AUDITOR";
 
+export type RolSesion = RolPreview;
+
+export interface Sesion {
+  idUsuario: number;
+  usuario: string;
+  rol: RolSesion;
+  idEntidad?: number;
+  nombre: string;
+}
+
+export interface LoginInput {
+  usuario: string;
+  contrasena: string;
+  recordar?: boolean;
+}
+
 export interface Paciente {
   id: number;
   usuarioId: number;
@@ -39,6 +55,13 @@ export interface Medico {
   telefono: string;
 }
 
+export interface AgendaCita {
+  id: number;
+  inicio: string;
+  fin: string;
+  pacienteNombre?: string;
+}
+
 export interface Agenda {
   id: number;
   medicoId: number;
@@ -48,6 +71,11 @@ export interface Agenda {
   fin: string;
   estado: AgendaEstado;
   disponible: boolean;
+  duracionMinutos: number;
+  cupos: string[];
+  cuposLibres: number;
+  cuposTotales: number;
+  citas: AgendaCita[];
   citaId?: number;
   pacienteNombre?: string;
 }
@@ -149,7 +177,12 @@ export interface HistoriaFiltros {
 export interface RecetaFiltros {
   estado?: RecetaEstado;
   pacienteId?: number;
+  medicoId?: number;
   texto?: string;
+}
+
+export interface PacienteFiltros {
+  medicoId?: number;
 }
 
 export interface AuditoriaFiltros {
@@ -162,6 +195,7 @@ export interface NuevaCitaInput {
   pacienteId: number;
   medicoId: number;
   agendaId: number;
+  inicio: string;
   motivo?: string;
 }
 
@@ -237,14 +271,16 @@ export interface ActionResult {
 
 export interface AppRepository {
   readonly mode: DataSource;
-  getDashboard(): Promise<DashboardData>;
+  login(input: LoginInput): Promise<Sesion>;
+  cerrarSesion(idUsuario: number): Promise<void>;
+  getDashboard(opciones?: { pacienteId?: number; medicoId?: number }): Promise<DashboardData>;
   getCitas(filtros?: CitaFiltros): Promise<Cita[]>;
   getCita(id: number): Promise<Cita | null>;
   crearCita(input: NuevaCitaInput): Promise<Cita>;
   cancelarCita(input: CancelarCitaInput): Promise<void>;
   cancelarCitas(input: CancelarCitasInput): Promise<number>;
   getAgendas(filtros?: { medicoId?: number; desde?: string; hasta?: string }): Promise<Agenda[]>;
-  getPacientes(): Promise<Paciente[]>;
+  getPacientes(filtros?: PacienteFiltros): Promise<Paciente[]>;
   getMedicos(): Promise<Medico[]>;
   getHistorias(filtros?: HistoriaFiltros): Promise<Historia[]>;
   getHistoria(id: number): Promise<Historia | null>;
@@ -255,6 +291,10 @@ export interface AppRepository {
   dispensarReceta(id: number): Promise<void>;
   getMedicamentos(): Promise<Medicamento[]>;
   getAuditoria(filtros?: AuditoriaFiltros): Promise<Auditoria[]>;
-  getReportes(desde: string, hasta: string): Promise<ReporteData>;
+  getReportes(
+    desde: string,
+    hasta: string,
+    opciones?: { medicoId?: number }
+  ): Promise<ReporteData>;
   resetDemo(): Promise<void>;
 }

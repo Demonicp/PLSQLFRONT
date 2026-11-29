@@ -1,14 +1,15 @@
 import type { ReactNode } from "react";
 import { getRepositoryMode } from "@/lib/data";
-import { getPreviewRole } from "@/lib/preview-role";
+import { requireSesion } from "@/lib/auth/dal";
 import { AppShell } from "@/components/layout/app-shell";
 
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
-  const [role, mode] = await Promise.all([getPreviewRole(), Promise.resolve(getRepositoryMode())]);
+  const sesion = await requireSesion();
+  const mode = getRepositoryMode();
   return (
-    <AppShell role={role} mode={mode}>
+    <AppShell sesion={sesion} mode={mode}>
       {children}
     </AppShell>
   );

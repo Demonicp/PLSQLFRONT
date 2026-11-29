@@ -181,7 +181,14 @@ export function CitasView({ citas, medicos }: { citas: Cita[]; medicos: Medico[]
         emptyMessage="No hay citas que coincidan con los filtros seleccionados."
         toolbar={
           <>
-            <Select value={estado} onValueChange={(value) => setEstado(value ?? "TODOS")}>
+            <Select
+              value={estado}
+              onValueChange={(value) => setEstado(value ?? "TODOS")}
+              items={{
+                TODOS: "Todos los estados",
+                ...Object.fromEntries(ESTADOS.map((item) => [item, CITA_ESTADO_LABEL[item]])),
+              }}
+            >
               <SelectTrigger size="sm" className="w-[150px]">
                 <SelectValue placeholder="Estado" />
               </SelectTrigger>
@@ -195,7 +202,14 @@ export function CitasView({ citas, medicos }: { citas: Cita[]; medicos: Medico[]
               </SelectContent>
             </Select>
 
-            <Select value={medicoId} onValueChange={(value) => setMedicoId(value ?? "TODOS")}>
+            <Select
+              value={medicoId}
+              onValueChange={(value) => setMedicoId(value ?? "TODOS")}
+              items={{
+                TODOS: "Todos los médicos",
+                ...Object.fromEntries(medicos.map((medico) => [String(medico.id), medico.nombreCompleto])),
+              }}
+            >
               <SelectTrigger size="sm" className="w-[190px]">
                 <SelectValue placeholder="Médico" />
               </SelectTrigger>

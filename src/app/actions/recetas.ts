@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getRepository } from "@/lib/data";
+import { requireRol } from "@/lib/auth/dal";
 import type { ActionResult, NuevaRecetaInput } from "@/lib/domain/types";
 
 const recetaSchema = z.object({
@@ -27,6 +28,7 @@ function refreshRecetas(id?: number): void {
 }
 
 export async function crearRecetaAction(input: NuevaRecetaInput): Promise<ActionResult> {
+  const sesion = await requireRol(["ADMIN", "MEDICO"]);
   const parsed = recetaSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -36,6 +38,13 @@ export async function crearRecetaAction(input: NuevaRecetaInput): Promise<Action
   }
 
   try {
+    if (sesion.rol === "MEDICO") {
+      const historia = await getRepository().getHistoria(parsed.data.historiaId);
+      if (!historia || historia.medicoId !== sesion.idEntidad) {
+        return { ok: false, message: "Solo puedes emitir recetas de tus consultas." };
+      }
+    }
+
     const receta = await getRepository().crearReceta(parsed.data);
     refreshRecetas(receta.id);
     return { ok: true, message: "Receta emitida correctamente.", id: receta.id };
@@ -48,6 +57,7 @@ export async function crearRecetaAction(input: NuevaRecetaInput): Promise<Action
 }
 
 export async function dispensarRecetaAction(recetaId: number): Promise<ActionResult> {
+  await requireRol(["ADMIN", "FARMACEUTICO"]);
   if (!Number.isInteger(recetaId) || recetaId <= 0) {
     return { ok: false, message: "Receta no válida." };
   }

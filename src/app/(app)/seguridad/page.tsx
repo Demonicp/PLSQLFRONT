@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Check, Eye, Info, LockKeyhole, ShieldCheck, X } from "lucide-react";
+import { Check, Eye, LockKeyhole, ShieldCheck, X } from "lucide-react";
 import { NAV_GROUPS, visibleGroups } from "@/components/layout/nav";
 import { ROLE_OPTIONS, roleLabel } from "@/lib/domain/roles";
 import type { RolPreview } from "@/lib/domain/types";
-import { getPreviewRole } from "@/lib/preview-role";
+import { requireRol } from "@/lib/auth/dal";
 import { PageHeader } from "@/components/common/page-header";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button-link";
@@ -34,7 +34,8 @@ const TODOS: RolPreview[] = [
 ];
 
 export default async function SeguridadPage() {
-  const rolActual = await getPreviewRole();
+  const sesion = await requireRol(["ADMIN", "AUDITOR"]);
+  const rolActual = sesion.rol;
   const items = NAV_GROUPS.flatMap((group) => group.items);
 
   return (
@@ -42,50 +43,50 @@ export default async function SeguridadPage() {
       <PageHeader
         eyebrow="Seguridad"
         title="Roles y permisos"
-        description="Matriz de navegación por rol. Esta versión no implementa autenticación real: el selector solo cambia la vista."
+        description="Matriz de acceso por rol. El inicio de sesión se valida contra TBL_USUARIOS y el proxy restringe las rutas según la sesión."
         actions={
           <Badge variant="outline" className="h-8 gap-1.5 px-3 text-xs">
             <Eye className="size-3.5" />
-            Vista actual: {roleLabel(rolActual)}
+            Sesión actual: {roleLabel(rolActual)}
           </Badge>
         }
       />
 
       <div className="grid gap-4 md:grid-cols-3">
-        <Card className="border-amber-200 bg-amber-50/70">
+        <Card className="border-emerald-200 bg-emerald-50/70">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Info className="size-4 text-amber-600" />
-              Sin autenticación
+              <LockKeyhole className="size-4 text-emerald-600" />
+              Autenticación
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-sm text-amber-900">
-            No hay login real, sesiones ni guards. Cualquier persona puede acceder a cualquier URL del
-            sistema.
+          <CardContent className="text-sm text-emerald-900">
+            <code className="font-mono text-xs">PKG_SEGURIDAD.PRO_INICIAR_SESION</code> valida la contraseña
+            con SHA-256 y bloquea la cuenta tras 3 intentos fallidos.
           </CardContent>
         </Card>
         <Card className="border-sky-200 bg-sky-50/70">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Eye className="size-4 text-sky-600" />
-              Vista previa de rol
+              Sesión activa
             </CardTitle>
           </CardHeader>
           <CardContent className="text-sm text-sky-900">
-            El selector del encabezado cambia la cookie <code className="font-mono text-xs">medicitas_preview_role</code>{" "}
-            y filtra el menú lateral.
+            Usuario <strong>{sesion.usuario}</strong> · rol <strong>{roleLabel(rolActual)}</strong>. La
+            cookie <code className="font-mono text-xs">medicitas_session</code> está firmada con HMAC.
           </CardContent>
         </Card>
         <Card className="border-teal-200 bg-teal-50/70">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <ShieldCheck className="size-4 text-teal-600" />
-              Autorización real
+              Autorización
             </CardTitle>
           </CardHeader>
           <CardContent className="text-sm text-teal-900">
-            Debe implementarse con <code className="font-mono text-xs">TBL_USUARIOS</code> y los roles del
-            modelo PL/SQL antes de producción.
+            <code className="font-mono text-xs">proxy.ts</code> redirige las rutas no permitidas y cada
+            acción vuelve a validar el rol en el servidor.
           </CardContent>
         </Card>
       </div>
@@ -156,7 +157,7 @@ export default async function SeguridadPage() {
         <CardHeader>
           <CardTitle>Roles disponibles</CardTitle>
           <CardDescription>
-            Selecciona un rol desde el encabezado para recorrer la aplicación como ese usuario.
+            Cada rol ve en el menú únicamente las secciones a las que tiene acceso.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

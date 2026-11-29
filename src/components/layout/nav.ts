@@ -29,20 +29,13 @@ export interface NavGroup {
   items: NavItem[];
 }
 
-const ALL_ROLES: RolPreview[] = [
-  "ADMIN",
-  "MEDICO",
-  "RECEPCION",
-  "FARMACEUTICO",
-  "AUDITOR",
-  "PACIENTE",
-];
+const DASHBOARD_ROLES: RolPreview[] = ["ADMIN", "MEDICO", "RECEPCION", "PACIENTE"];
 
 export const NAV_GROUPS: NavGroup[] = [
   {
     label: "General",
     items: [
-      { href: "/", label: "Dashboard", icon: LayoutDashboard, roles: ALL_ROLES },
+      { href: "/", label: "Dashboard", icon: LayoutDashboard, roles: DASHBOARD_ROLES },
       {
         href: "/agendas",
         label: "Agenda médica",
@@ -53,7 +46,7 @@ export const NAV_GROUPS: NavGroup[] = [
         href: "/citas",
         label: "Citas",
         icon: CalendarCheck2,
-        roles: ["ADMIN", "MEDICO", "RECEPCION", "PACIENTE", "AUDITOR"],
+        roles: ["ADMIN", "MEDICO", "RECEPCION", "PACIENTE"],
       },
     ],
   },
@@ -76,7 +69,7 @@ export const NAV_GROUPS: NavGroup[] = [
         href: "/historias",
         label: "Historias clínicas",
         icon: ClipboardList,
-        roles: ["ADMIN", "MEDICO", "PACIENTE", "AUDITOR"],
+        roles: ["ADMIN", "MEDICO", "PACIENTE"],
       },
       {
         href: "/recetas",

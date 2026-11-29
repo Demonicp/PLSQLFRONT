@@ -85,7 +85,13 @@ export function CancelacionMasivaForm({
           <CardContent className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="medico-masivo">Médico</Label>
-              <Select value={medicoId} onValueChange={(value) => setMedicoId(value ?? "")}>
+              <Select
+                value={medicoId}
+                onValueChange={(value) => setMedicoId(value ?? "")}
+                items={Object.fromEntries(
+                  medicos.map((item) => [String(item.id), `${item.nombreCompleto} · ${item.especialidad}`])
+                )}
+              >
                 <SelectTrigger id="medico-masivo" className="w-full">
                   <SelectValue placeholder="Selecciona un médico…" />
                 </SelectTrigger>

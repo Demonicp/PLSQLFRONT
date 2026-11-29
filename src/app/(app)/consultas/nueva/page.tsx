@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ArrowLeft } from "lucide-react";
 import { getRepository } from "@/lib/data";
+import { requireSesionConEntidad } from "@/lib/auth/dal";
 import { PageHeader } from "@/components/common/page-header";
 import { NuevaConsultaForm } from "@/components/consultas/nueva-consulta-form";
 import { ButtonLink } from "@/components/ui/button-link";
@@ -17,7 +18,11 @@ export default async function NuevaConsultaPage({
   searchParams: Promise<{ citaId?: string }>;
 }) {
   const { citaId } = await searchParams;
-  const citas = await getRepository().getCitas({ estado: "PROGRAMADA" });
+  const sesion = await requireSesionConEntidad();
+  const citas = await getRepository().getCitas({
+    estado: "PROGRAMADA",
+    ...(sesion.rol === "MEDICO" ? { medicoId: sesion.idEntidad } : {}),
+  });
   const parsed = Number(citaId);
 
   return (

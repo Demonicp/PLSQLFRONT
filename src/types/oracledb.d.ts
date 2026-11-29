@@ -41,6 +41,20 @@ declare module "oracledb" {
 
   export function createPool(attributes: PoolAttributes): Promise<Pool>;
 
+  export interface BindDefinition {
+    dir?: number;
+    type?: number;
+    maxSize?: number;
+    val?: unknown;
+  }
+
+  export const BIND_IN: number;
+  export const BIND_OUT: number;
+  export const BIND_INOUT: number;
+  export const STRING: number;
+  export const NUMBER: number;
+  export const DATE: number;
+
   export const OUT_FORMAT_OBJECT: number;
   export const OUT_FORMAT_ARRAY: number;
 
@@ -48,6 +62,12 @@ declare module "oracledb" {
     outFormat: number;
     OUT_FORMAT_OBJECT: number;
     OUT_FORMAT_ARRAY: number;
+    BIND_IN: number;
+    BIND_OUT: number;
+    BIND_INOUT: number;
+    STRING: number;
+    NUMBER: number;
+    DATE: number;
     createPool: typeof createPool;
   };
   export default oracledb;

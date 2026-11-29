@@ -1,8 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useState, useTransition } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import {
   Bell,
   CheckCircle2,
@@ -13,12 +12,12 @@ import {
   Stethoscope,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { DataSource, RolPreview } from "@/lib/domain/types";
+import type { DataSource, Sesion } from "@/lib/domain/types";
 import { roleLabel } from "@/lib/domain/roles";
 import { pageTitle } from "@/components/layout/nav";
 import { NavContent } from "@/components/layout/sidebar";
-import { RoleSelector } from "@/components/layout/role-selector";
 import { resetDemoAction } from "@/app/actions/preview";
+import { logoutAction } from "@/app/actions/auth";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +26,7 @@ import { Separator } from "@/components/ui/separator";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -42,25 +42,38 @@ import {
 } from "@/components/ui/sheet";
 
 interface TopbarProps {
-  role: RolPreview;
+  sesion: Sesion;
   mode: DataSource;
 }
 
-export function Topbar({ role, mode }: TopbarProps) {
+function initials(nombre: string): string {
+  const parts = nombre
+    .replace(/^(Dr|Dra|Sr|Sra)\.?\s+/i, "")
+    .split(/\s+/)
+    .filter(Boolean);
+  return (parts[0]?.[0] ?? "?").toUpperCase() + (parts[1]?.[0] ?? "").toUpperCase();
+}
+
+export function Topbar({ sesion, mode }: TopbarProps) {
   const pathname = usePathname();
-  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [pendingReset, startReset] = useTransition();
+  const [pendingLogout, startLogout] = useTransition();
 
   function handleReset() {
     startReset(async () => {
       const result = await resetDemoAction();
       if (result.ok) {
         toast.success(result.message);
-        router.refresh();
       } else {
         toast.error(result.message);
       }
+    });
+  }
+
+  function handleLogout() {
+    startLogout(() => {
+      void logoutAction();
     });
   }
 
@@ -80,14 +93,14 @@ export function Topbar({ role, mode }: TopbarProps) {
               <SheetTitle>Navegación</SheetTitle>
               <SheetDescription>Menú principal de MediCitas</SheetDescription>
             </SheetHeader>
-            <NavContent role={role} mode={mode} onNavigate={() => setMobileOpen(false)} />
+            <NavContent role={sesion.rol} mode={mode} onNavigate={() => setMobileOpen(false)} />
           </SheetContent>
         </Sheet>
 
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-foreground">{pageTitle(pathname)}</p>
           <p className="hidden text-xs text-muted-foreground sm:block">
-            {roleLabel(role)} · {mode === "mock" ? "datos simulados" : "lecturas Oracle"}
+            {roleLabel(sesion.rol)} · {mode === "mock" ? "datos simulados" : "lecturas Oracle"}
           </p>
         </div>
 
@@ -114,8 +127,6 @@ export function Topbar({ role, mode }: TopbarProps) {
           >
             {mode === "mock" ? "Demo" : "Oracle"}
           </Badge>
-
-          <RoleSelector role={role} />
 
           <Separator orientation="vertical" className="hidden h-6 sm:block" />
 
@@ -164,30 +175,35 @@ export function Topbar({ role, mode }: TopbarProps) {
             >
               <Avatar size="sm" className="size-8">
                 <AvatarFallback className="bg-gradient-to-br from-teal-500 to-sky-600 text-xs font-semibold text-white">
-                  AD
+                  {initials(sesion.nombre)}
                 </AvatarFallback>
               </Avatar>
               <span className="hidden text-left sm:block">
-                <span className="block text-xs font-semibold leading-tight">Admin Demo</span>
+                <span className="block max-w-[160px] truncate text-xs font-semibold leading-tight">
+                  {sesion.nombre}
+                </span>
                 <span className="block text-[0.68rem] leading-tight text-muted-foreground">
-                  {roleLabel(role)}
+                  {roleLabel(sesion.rol)}
                 </span>
               </span>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuLabel>
-                <span className="block text-xs text-muted-foreground">Sesión de demostración</span>
-                <span className="block text-sm font-medium text-foreground">admin.demo</span>
-              </DropdownMenuLabel>
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>
+                  <span className="block text-xs text-muted-foreground">Sesión activa</span>
+                  <span className="block text-sm font-medium text-foreground">{sesion.usuario}</span>
+                </DropdownMenuLabel>
+              </DropdownMenuGroup>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={handleReset} disabled={pendingReset}>
-                <RotateCcw className="size-4" />
-                {pendingReset ? "Restableciendo…" : "Reiniciar datos demo"}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem render={<Link href="/login" />}>
+              {sesion.rol === "ADMIN" && mode === "mock" ? (
+                <DropdownMenuItem onClick={handleReset} disabled={pendingReset}>
+                  <RotateCcw className="size-4" />
+                  {pendingReset ? "Restableciendo…" : "Reiniciar datos demo"}
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem onClick={handleLogout} disabled={pendingLogout}>
                 <LogOut className="size-4" />
-                Ir al login
+                {pendingLogout ? "Cerrando sesión…" : "Cerrar sesión"}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

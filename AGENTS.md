@@ -14,8 +14,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Comandos válidos: `pnpm dev`, `pnpm build`, `pnpm start`, `pnpm lint`, `pnpm typecheck`, `pnpm db:check`.
 - Antes de terminar cualquier tarea ejecutar `pnpm typecheck` y `pnpm lint` (idealmente también `pnpm build`).
 - Arquitectura de datos: `src/lib/data/index.ts` expone `getRepository()` según `DATA_SOURCE` (`mock` por defecto, `oracle` para lecturas reales).
-- No hay autenticación ni guards. Todas las rutas son accesibles; el rol solo es una vista previa visual controlada por la cookie `medicitas_preview_role`.
-- Las escrituras en modo Oracle lanzan un error amigable hasta que existan los paquetes PL/SQL; las de mock sí funcionan.
+- Autenticación real por roles: `PKG_SEGURIDAD.PRO_INICIAR_SESION` valida SHA-256 y bloquea la cuenta tras 3 fallos. La sesión va en la cookie firmada `medicitas_session`; `src/proxy.ts` aplica la matriz de `src/lib/auth/access.ts` y cada Server Action vuelve a validar con `requireRol`.
+- Roles con identidad: `PACIENTE`/`MEDICO`/`FARMACEUTICO` usan `sesion.idEntidad`; las lecturas se filtran por ella y las acciones validan propiedad (no confiar en los IDs del formulario). Un paciente solo agenda/cancela para sí; un médico solo su agenda, consultas y recetas; recepción/admin todo; farmacéutico solo farmacia/recetas; auditor solo reportes, auditoría y seguridad.
+- En Next 16 el middleware se llama **Proxy**: usar `src/proxy.ts` (runtime Node). No crear `middleware.ts`.
+- Modo Oracle: login y citas (HU01/HU02) usan `PKG_SEGURIDAD`/`PKG_CITAS`; consultas, recetas y cancelación masiva siguen simuladas o con error amigable hasta implementar sus paquetes.
+- Nomenclatura PL/SQL: `PRO_` procedimientos, `TRG_` triggers, `SEQ_` secuencias, `EXC_` excepciones, `v_` variables locales y `vn_`/`vs_` parámetros de entrada en minúscula.
+- Agenda = bloque horario (`TBL_AGENDAS_MEDICOS`) con varias citas de 1 h 30 min (`PKG_CITAS.C_DURACION_MINUTOS = 90`). La disponibilidad son los inicios alineados a 90 min sin cruce de citas activas; no crear `TRG_AGENDA_POR_CITA` (un trigger de fila no puede consultar `TBL_CITAS` por tabla mutante).
 - UI con shadcn estilo **base-nova**: los componentes usan `@base-ui/react`, no Radix. Los triggers no-botón (`DropdownMenuItem`, `SelectTrigger`, `SheetTrigger`, etc.) reciben la prop `render={<Link … />}` en vez de `asChild`.
 - Para navegar con aspecto de botón usar `ButtonLink` (`@/components/ui/button-link`), nunca `<Button render={<Link … />}>` (Base UI exige `nativeButton` y emite warning de consola).
 - `Select.onValueChange` entrega `string | null`: siempre manejar el `null`.

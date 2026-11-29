@@ -125,7 +125,16 @@ export function NuevaRecetaForm({
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Select value={historiaId} onValueChange={(value) => setHistoriaId(value ?? "")}>
+            <Select
+              value={historiaId}
+              onValueChange={(value) => setHistoriaId(value ?? "")}
+              items={Object.fromEntries(
+                disponibles.map((item) => [
+                  String(item.id),
+                  `#${item.id} · ${item.pacienteNombre} · ${formatDate(item.fechaAtencion)}`,
+                ])
+              )}
+            >
               <SelectTrigger className="w-full">
                 <SelectValue placeholder="Selecciona una historia clínica…" />
               </SelectTrigger>
@@ -217,6 +226,12 @@ export function NuevaRecetaForm({
                       <Select
                         value={item.medicamentoId}
                         onValueChange={(value) => updateItem(item.key, { medicamentoId: value ?? "" })}
+                        items={Object.fromEntries(
+                          medicamentos.map((medicamentoItem) => [
+                            String(medicamentoItem.id),
+                            `${medicamentoItem.nombre} · ${medicamentoItem.presentacion}`,
+                          ])
+                        )}
                       >
                         <SelectTrigger className="w-full">
                           <SelectValue placeholder="Buscar medicamento…" />

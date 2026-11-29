@@ -1,17 +1,17 @@
 import type { ReactNode } from "react";
 import { Sparkles } from "lucide-react";
-import type { DataSource, RolPreview } from "@/lib/domain/types";
+import type { DataSource, Sesion } from "@/lib/domain/types";
 import { roleLabel } from "@/lib/domain/roles";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 
 interface AppShellProps {
-  role: RolPreview;
+  sesion: Sesion;
   mode: DataSource;
   children: ReactNode;
 }
 
-export function AppShell({ role, mode, children }: AppShellProps) {
+export function AppShell({ sesion, mode, children }: AppShellProps) {
   return (
     <div className="app-canvas min-h-dvh">
       <a
@@ -20,15 +20,16 @@ export function AppShell({ role, mode, children }: AppShellProps) {
       >
         Saltar al contenido
       </a>
-      <Sidebar role={role} mode={mode} />
+      <Sidebar role={sesion.rol} mode={mode} />
       <div className="lg:pl-[272px]">
-        <Topbar role={role} mode={mode} />
+        <Topbar sesion={sesion} mode={mode} />
         <div className="border-b border-border/60 bg-primary/[0.04]">
           <div className="mx-auto flex w-full max-w-[1500px] items-center gap-2 px-4 py-2 text-[0.72rem] text-muted-foreground sm:px-6 lg:px-8">
             <Sparkles className="size-3.5 text-primary" />
             <span>
-              Modo demo sin autenticación · vista como <strong className="font-semibold text-foreground">{roleLabel(role)}</strong> · todas
-              las rutas son accesibles.
+              Sesión de <strong className="font-semibold text-foreground">{sesion.nombre}</strong> ·{" "}
+              {roleLabel(sesion.rol)} ·{" "}
+              {mode === "mock" ? "datos simulados" : "lecturas Oracle"}
             </span>
           </div>
         </div>

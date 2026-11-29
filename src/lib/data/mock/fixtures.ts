@@ -7,6 +7,12 @@ import {
   isoAtBogotaDate,
   todayKey,
 } from "@/lib/format";
+import {
+  DURACION_CITA_MINUTOS,
+  cuposDelBloque,
+  finCita,
+  cuposTotales as contarCupos,
+} from "@/lib/domain/agenda";
 import type {
   Agenda,
   Auditoria,
@@ -208,25 +214,33 @@ export function createSeedDb(): MockDb {
   const today = todayKey();
 
   const agendas: Agenda[] = [];
-  const agendaBySlot = new Map<string, Agenda>();
+  const agendaByKey = new Map<string, Agenda>();
   let agendaId = 1;
 
   for (let dayOffset = -10; dayOffset <= 10; dayOffset += 1) {
     const key = addDaysKey(today, dayOffset);
     for (const medico of medicos) {
-      [8, 10, 14, 16].forEach((hour, slotIndex) => {
+      [
+        { inicio: 7, fin: 12, idx: 0 },
+        { inicio: 14, fin: 19, idx: 1 },
+      ].forEach((turno) => {
         const agenda: Agenda = {
           id: agendaId++,
           medicoId: medico.id,
           medicoNombre: medico.nombreCompleto,
           especialidad: medico.especialidad,
-          inicio: isoAtBogotaDate(key, hour),
-          fin: isoAtBogotaDate(key, hour, 30),
+          inicio: isoAtBogotaDate(key, turno.inicio),
+          fin: isoAtBogotaDate(key, turno.fin),
           estado: "DISPONIBLE",
           disponible: true,
+          duracionMinutos: DURACION_CITA_MINUTOS,
+          cupos: [],
+          cuposLibres: 0,
+          cuposTotales: 3,
+          citas: [],
         };
         agendas.push(agenda);
-        agendaBySlot.set(`${medico.id}|${key}|${slotIndex}`, agenda);
+        agendaByKey.set(`${medico.id}|${key}|${turno.idx}`, agenda);
       });
     }
   }
@@ -247,14 +261,18 @@ export function createSeedDb(): MockDb {
   function book(
     dayOffset: number,
     medicoIndex: number,
-    slotIndex: number,
+    turnoIndex: number,
+    hora: number,
     estado: Cita["estado"],
     motivo: string
   ): Cita | null {
     const medico = medicos[medicoIndex % medicos.length];
     const key = addDaysKey(today, dayOffset);
-    const agenda = agendaBySlot.get(`${medico.id}|${key}|${slotIndex}`);
-    if (!agenda || !agenda.disponible) return null;
+    const agenda = agendaByKey.get(`${medico.id}|${key}|${turnoIndex}`);
+    if (!agenda) return null;
+
+    const inicio = isoAtBogotaDate(key, hora);
+    if (agenda.citas.some((item) => item.inicio === inicio)) return null;
 
     const paciente = pacientes[patientCursor % pacientes.length];
     patientCursor += 1;
@@ -268,40 +286,74 @@ export function createSeedDb(): MockDb {
       medicoNombre: medico.nombreCompleto,
       especialidad: medico.especialidad,
       agendaId: agenda.id,
-      fechaHora: agenda.inicio,
-      fechaFin: agenda.fin,
+      fechaHora: inicio,
+      fechaFin: finCita(inicio),
       fechaRegistro: isoAtBogota(dayOffset - 2, 9, patientCursor % 50),
       estado,
       motivo,
     };
 
-    if (estado === "CANCELADA") {
-      agenda.estado = "DISPONIBLE";
-      agenda.disponible = true;
-    } else {
-      agenda.estado = "OCUPADA";
-      agenda.disponible = false;
-      agenda.citaId = cita.id;
-      agenda.pacienteNombre = paciente.nombreCompleto;
-    }
-
     citas.push(cita);
+    if (estado !== "CANCELADA") {
+      agenda.citas.push({
+        id: cita.id,
+        inicio: cita.fechaHora,
+        fin: cita.fechaFin,
+        pacienteNombre: cita.pacienteNombre,
+      });
+    }
     return cita;
   }
 
   for (let dayOffset = -8; dayOffset <= -1; dayOffset += 1) {
-    book(dayOffset, dayOffset + 8, 0, "COMPLETADA", MOTIVOS[(dayOffset + 20) % MOTIVOS.length]);
-    book(dayOffset, dayOffset + 11, 1, "COMPLETADA", MOTIVOS[(dayOffset + 22) % MOTIVOS.length]);
+    for (let m = 0; m < 5; m += 1) {
+      const index = (dayOffset + m + 20) % medicos.length;
+      book(dayOffset, index, 0, 7, "COMPLETADA", MOTIVOS[(dayOffset + m + 20) % MOTIVOS.length]);
+      book(dayOffset, index, 1, 14, "COMPLETADA", MOTIVOS[(dayOffset + m + 22) % MOTIVOS.length]);
+    }
   }
 
   for (let dayOffset = 0; dayOffset <= 7; dayOffset += 1) {
-    book(dayOffset, dayOffset, 2, "PROGRAMADA", MOTIVOS[dayOffset % MOTIVOS.length]);
-    book(dayOffset, dayOffset + 5, 3, "PROGRAMADA", MOTIVOS[(dayOffset + 3) % MOTIVOS.length]);
+    for (let m = 0; m < 5; m += 1) {
+      const index = (dayOffset + m) % medicos.length;
+      book(dayOffset, index, 0, 7, "PROGRAMADA", MOTIVOS[(dayOffset + m) % MOTIVOS.length]);
+      book(dayOffset, index, 1, 14, "PROGRAMADA", MOTIVOS[(dayOffset + m + 3) % MOTIVOS.length]);
+    }
   }
 
   for (let dayOffset = -2; dayOffset <= 2; dayOffset += 1) {
-    book(dayOffset, dayOffset + 4, 1, "CANCELADA", "Cancelada por el paciente");
+    for (let m = 5; m < 10; m += 1) {
+      const index = (dayOffset + m + 20) % medicos.length;
+      book(dayOffset, index, 0, 7, "CANCELADA", "Cancelada por el paciente");
+      book(dayOffset, index, 1, 14, "CANCELADA", "Cancelada por el paciente");
+    }
   }
+
+  // Recalcular disponibilidad de cada bloque
+  agendas.forEach((agenda) => {
+    const activas = citas.filter(
+      (cita) =>
+        cita.agendaId === agenda.id &&
+        (cita.estado === "PROGRAMADA" || cita.estado === "COMPLETADA")
+    );
+    const citasBloque = activas.map((cita) => ({
+      id: cita.id,
+      inicio: cita.fechaHora,
+      fin: cita.fechaFin,
+      pacienteNombre: cita.pacienteNombre,
+    }));
+    const cupos = cuposDelBloque(agenda.inicio, agenda.fin, citasBloque);
+    const pasado = new Date(agenda.fin).getTime() < Date.now();
+
+    agenda.citas = citasBloque;
+    agenda.cupos = cupos;
+    agenda.cuposLibres = cupos.length;
+    agenda.cuposTotales = contarCupos(agenda.inicio, agenda.fin);
+    agenda.estado = pasado ? "BLOQUEADA" : cupos.length === 0 ? "OCUPADA" : "DISPONIBLE";
+    agenda.disponible = !pasado && cupos.length > 0;
+    agenda.citaId = citasBloque[0]?.id;
+    agenda.pacienteNombre = citasBloque[0]?.pacienteNombre;
+  });
 
   const completed = citas.filter((cita) => cita.estado === "COMPLETADA");
   completed.forEach((cita, index) => {

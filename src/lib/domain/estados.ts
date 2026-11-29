@@ -44,8 +44,10 @@ export const STOCK_ESTADO_CLASS: Record<StockEstado, string> = {
 
 const CITA_DB_TO_ESTADO: Record<number, CitaEstado> = {
   3: "PROGRAMADA",
+  23: "PROGRAMADA",
   4: "COMPLETADA",
   5: "CANCELADA",
+  24: "CANCELADA",
 };
 
 const CITA_ESTADO_TO_DB: Record<CitaEstado, number> = {
@@ -63,8 +65,8 @@ export function citaEstadoToDb(estado: CitaEstado): number {
 }
 
 export function recetaEstadoFromDb(id: number): RecetaEstado {
-  if (id === 4) return "DISPENSADA";
-  if (id === 5) return "ANULADA";
+  if (id === 31 || id === 35) return "DISPENSADA";
+  if (id === 32 || id === 36) return "ANULADA";
   return "PENDIENTE";
 }
 

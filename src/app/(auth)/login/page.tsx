@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { CalendarCheck2, HeartPulse, ShieldCheck, Sparkles, Stethoscope } from "lucide-react";
 import { LoginForm } from "@/components/login/login-form";
 import { Badge } from "@/components/ui/badge";
+import { getRepositoryMode } from "@/lib/data";
 
 export const metadata: Metadata = {
   title: "Iniciar sesión",
@@ -26,7 +26,14 @@ const features = [
   },
 ];
 
-export default function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string }>;
+}) {
+  const params = await searchParams;
+  const mode = getRepositoryMode();
+
   return (
     <div className="app-canvas flex min-h-dvh items-center justify-center p-4 sm:p-6">
       <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl border border-border/70 bg-card shadow-2xl shadow-slate-900/10 lg:grid-cols-[1.05fr_0.95fr]">
@@ -91,7 +98,7 @@ export default function LoginPage() {
                 <p className="text-[0.68rem] uppercase tracking-[0.16em] text-muted-foreground">Gestión clínica</p>
               </div>
             </div>
-            <Badge variant="outline">Demo</Badge>
+            <Badge variant="outline">{mode === "oracle" ? "Oracle" : "Demo"}</Badge>
           </div>
 
           <div className="space-y-2">
@@ -100,20 +107,13 @@ export default function LoginPage() {
             </p>
             <h2 className="text-2xl font-semibold tracking-tight">Inicia sesión en MediCitas</h2>
             <p className="text-sm text-muted-foreground">
-              Acceso de demostración sin autenticación real. Todos los roles están disponibles.
+              Ingresa con tus credenciales. El sistema te llevará al módulo correspondiente a tu rol.
             </p>
           </div>
 
           <div className="mt-7">
-            <LoginForm />
+            <LoginForm next={params.next} mode={mode} />
           </div>
-
-          <p className="mt-6 text-center text-xs text-muted-foreground">
-            ¿Solo quieres explorar?{" "}
-            <Link href="/" className="font-medium text-primary hover:underline">
-              Entrar directamente al dashboard
-            </Link>
-          </p>
         </section>
       </div>
     </div>

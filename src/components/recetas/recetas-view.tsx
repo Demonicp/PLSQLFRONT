@@ -127,7 +127,14 @@ export function RecetasView({ recetas, pacientes }: { recetas: Receta[]; pacient
         emptyMessage="No hay recetas que coincidan con los filtros."
         toolbar={
           <>
-            <Select value={estado} onValueChange={(value) => setEstado(value ?? "TODOS")}>
+            <Select
+              value={estado}
+              onValueChange={(value) => setEstado(value ?? "TODOS")}
+              items={{
+                TODOS: "Todos los estados",
+                ...Object.fromEntries(ESTADOS.map((item) => [item, RECETA_ESTADO_LABEL[item]])),
+              }}
+            >
               <SelectTrigger size="sm" className="w-[160px]">
                 <SelectValue placeholder="Estado" />
               </SelectTrigger>
@@ -141,7 +148,14 @@ export function RecetasView({ recetas, pacientes }: { recetas: Receta[]; pacient
               </SelectContent>
             </Select>
 
-            <Select value={pacienteId} onValueChange={(value) => setPacienteId(value ?? "TODOS")}>
+            <Select
+              value={pacienteId}
+              onValueChange={(value) => setPacienteId(value ?? "TODOS")}
+              items={{
+                TODOS: "Todos los pacientes",
+                ...Object.fromEntries(pacientes.map((paciente) => [String(paciente.id), paciente.nombreCompleto])),
+              }}
+            >
               <SelectTrigger size="sm" className="w-[200px]">
                 <SelectValue placeholder="Paciente" />
               </SelectTrigger>

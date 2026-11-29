@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getRepository } from "@/lib/data";
+import { requireSesionConEntidad } from "@/lib/auth/dal";
 import { PacientesView } from "@/components/pacientes/pacientes-view";
 
 export const metadata: Metadata = {
@@ -9,6 +10,9 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function PacientesPage() {
-  const pacientes = await getRepository().getPacientes();
+  const sesion = await requireSesionConEntidad();
+  const pacientes = await getRepository().getPacientes(
+    sesion.rol === "MEDICO" ? { medicoId: sesion.idEntidad } : undefined
+  );
   return <PacientesView pacientes={pacientes} />;
 }

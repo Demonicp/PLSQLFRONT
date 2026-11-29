@@ -4,10 +4,12 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CalendarPlus, Check, Clock, Loader2, UserRound } from "lucide-react";
 import { toast } from "sonner";
-import type { Agenda, Medico, Paciente } from "@/lib/domain/types";
+import type { Agenda, Medico, Paciente, Sesion } from "@/lib/domain/types";
+import { finCita } from "@/lib/domain/agenda";
 import { crearCitaAction } from "@/app/actions/citas";
 import {
   addDaysKey,
+  dateKey,
   formatDate,
   formatDayNumber,
   formatMonth,
@@ -32,42 +34,92 @@ interface NuevaCitaFormProps {
   pacientes: Paciente[];
   medicos: Medico[];
   agendas: Agenda[];
+  sesion: Sesion;
+  preseleccion?: { agendaId?: number; inicio?: string };
 }
 
-export function NuevaCitaForm({ pacientes, medicos, agendas }: NuevaCitaFormProps) {
+export function NuevaCitaForm({
+  pacientes,
+  medicos,
+  agendas,
+  sesion,
+  preseleccion,
+}: NuevaCitaFormProps) {
   const router = useRouter();
-  const [pacienteId, setPacienteId] = useState("");
-  const [medicoId, setMedicoId] = useState("");
-  const [fecha, setFecha] = useState(todayKey());
-  const [agendaId, setAgendaId] = useState("");
+  const esPaciente = sesion.rol === "PACIENTE";
+  const esMedico = sesion.rol === "MEDICO";
+  const especialidadFija = medicos.find((medico) => medico.id === sesion.idEntidad)?.especialidad;
+  const preAgenda = preseleccion?.agendaId
+    ? agendas.find((agenda) => agenda.id === preseleccion.agendaId)
+    : undefined;
+
+  const [pacienteId, setPacienteId] = useState(esPaciente ? String(sesion.idEntidad ?? "") : "");
+  const [medicoId, setMedicoId] = useState(
+    preAgenda ? String(preAgenda.medicoId) : esMedico ? String(sesion.idEntidad ?? "") : ""
+  );
+  const [fecha, setFecha] = useState(preAgenda ? dateKey(preAgenda.inicio) : todayKey());
+  const [agendaId, setAgendaId] = useState(preAgenda ? String(preAgenda.id) : "");
+  const [horaInicio, setHoraInicio] = useState(
+    preseleccion?.inicio ?? preAgenda?.cupos[0] ?? ""
+  );
   const [motivo, setMotivo] = useState("");
   const [pending, startTransition] = useTransition();
 
   const dias = useMemo(
-    () => Array.from({ length: 10 }, (_, index) => addDaysKey(todayKey(), index)),
+    () => Array.from({ length: 14 }, (_, index) => addDaysKey(todayKey(), index)),
     []
   );
 
-  const agendasFiltradas = useMemo(() => {
-    const id = Number(medicoId);
-    return agendas.filter((agenda) => {
-      if (id && agenda.medicoId !== id) return false;
-      if (!agenda.disponible) return false;
-      return agenda.inicio.slice(0, 10) === fecha;
-    });
-  }, [agendas, medicoId, fecha]);
-
   const agendasDelMedico = useMemo(() => {
     const id = Number(medicoId);
-    return id ? agendas.filter((agenda) => agenda.medicoId === id && agenda.disponible) : [];
+    return id ? agendas.filter((agenda) => agenda.medicoId === id && agenda.cupos.length > 0) : [];
   }, [agendas, medicoId]);
 
-  const fechasConCupo = useMemo(() => {
-    const set = new Set(agendasDelMedico.map((agenda) => agenda.inicio.slice(0, 10)));
-    return set;
-  }, [agendasDelMedico]);
+  const fechasConCupo = useMemo(
+    () => new Set(agendasDelMedico.map((agenda) => dateKey(agenda.inicio))),
+    [agendasDelMedico]
+  );
 
-  const puedeEnviar = Boolean(pacienteId && medicoId && agendaId);
+  const agendasFiltradas = useMemo(
+    () => agendasDelMedico.filter((agenda) => dateKey(agenda.inicio) === fecha),
+    [agendasDelMedico, fecha]
+  );
+
+  const puedeEnviar = Boolean(pacienteId && medicoId && agendaId && horaInicio);
+
+  const pacienteItems = useMemo(
+    () => Object.fromEntries(pacientes.map((paciente) => [String(paciente.id), paciente.nombreCompleto])),
+    [pacientes]
+  );
+
+  const medicoItems = useMemo(
+    () =>
+      Object.fromEntries(
+        medicos.map((medico) => [
+          String(medico.id),
+          `${medico.nombreCompleto} · ${medico.especialidad}`,
+        ])
+      ),
+    [medicos]
+  );
+
+  function seleccionarMedico(value: string | null) {
+    const next = value ?? "";
+    setMedicoId(next);
+    setAgendaId("");
+    setHoraInicio("");
+
+    if (!next) return;
+
+    const fechas = agendas
+      .filter((agenda) => agenda.medicoId === Number(next) && agenda.cupos.length > 0)
+      .map((agenda) => dateKey(agenda.inicio))
+      .sort();
+
+    if (fechas.length > 0 && !fechas.includes(fecha)) {
+      setFecha(fechas[0]);
+    }
+  }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -77,6 +129,7 @@ export function NuevaCitaForm({ pacientes, medicos, agendas }: NuevaCitaFormProp
         pacienteId: Number(pacienteId),
         medicoId: Number(medicoId),
         agendaId: Number(agendaId),
+        inicio: horaInicio,
         motivo: motivo.trim() || undefined,
       });
       if (result.ok) {
@@ -100,43 +153,64 @@ export function NuevaCitaForm({ pacientes, medicos, agendas }: NuevaCitaFormProp
             <CardDescription>Selecciona quién será atendido y por cuál médico.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="paciente">Paciente</Label>
-              <Select value={pacienteId} onValueChange={(value) => setPacienteId(value ?? "")}>
-                <SelectTrigger id="paciente" className="w-full">
-                  <SelectValue placeholder="Buscar paciente…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {pacientes.map((paciente) => (
-                    <SelectItem key={paciente.id} value={String(paciente.id)}>
-                      {paciente.nombreCompleto}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {esPaciente ? (
+              <div className="space-y-2">
+                <Label>Paciente</Label>
+                <div className="flex h-8 items-center rounded-lg border border-input bg-muted/40 px-2.5 text-sm">
+                  {sesion.nombre}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Label htmlFor="paciente">Paciente</Label>
+                <Select
+                  value={pacienteId}
+                  onValueChange={(value) => setPacienteId(value ?? "")}
+                  items={pacienteItems}
+                >
+                  <SelectTrigger id="paciente" className="w-full">
+                    <SelectValue placeholder="Buscar paciente…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {pacientes.map((paciente) => (
+                      <SelectItem key={paciente.id} value={String(paciente.id)}>
+                        {paciente.nombreCompleto}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
-            <div className="space-y-2">
-              <Label htmlFor="medico">Médico</Label>
-              <Select
-                value={medicoId}
-                onValueChange={(value) => {
-                  setMedicoId(value ?? "");
-                  setAgendaId("");
-                }}
-              >
-                <SelectTrigger id="medico" className="w-full">
-                  <SelectValue placeholder="Seleccionar médico…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {medicos.map((medico) => (
-                    <SelectItem key={medico.id} value={String(medico.id)}>
-                      {medico.nombreCompleto} · {medico.especialidad}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {esMedico ? (
+              <div className="space-y-2">
+                <Label>Médico</Label>
+                <div className="flex h-8 items-center rounded-lg border border-input bg-muted/40 px-2.5 text-sm">
+                  {sesion.nombre}
+                  {especialidadFija ? ` · ${especialidadFija}` : ""}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Label htmlFor="medico">Médico</Label>
+                <Select
+                  value={medicoId}
+                  onValueChange={seleccionarMedico}
+                  items={medicoItems}
+                >
+                  <SelectTrigger id="medico" className="w-full">
+                    <SelectValue placeholder="Seleccionar médico…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {medicos.map((medico) => (
+                      <SelectItem key={medico.id} value={String(medico.id)}>
+                        {medico.nombreCompleto} · {medico.especialidad}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -148,7 +222,7 @@ export function NuevaCitaForm({ pacientes, medicos, agendas }: NuevaCitaFormProp
             </CardTitle>
             <CardDescription>
               {medicoId
-                ? "Los días resaltados tienen cupos libres para este profesional."
+                ? "Los días resaltados tienen bloques de atención con cupos de 1 h 30 min libres."
                 : "Elige primero un médico para ver sus días con cupos."}
             </CardDescription>
           </CardHeader>
@@ -165,6 +239,7 @@ export function NuevaCitaForm({ pacientes, medicos, agendas }: NuevaCitaFormProp
                     onClick={() => {
                       setFecha(day);
                       setAgendaId("");
+                      setHoraInicio("");
                     }}
                     className={cn(
                       "flex flex-col items-center rounded-xl border px-1 py-2 text-center transition-colors",
@@ -191,11 +266,11 @@ export function NuevaCitaForm({ pacientes, medicos, agendas }: NuevaCitaFormProp
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Clock className="size-4 text-primary" />
-              3. Horario
+              3. Bloque y hora de inicio
             </CardTitle>
             <CardDescription>
               {agendasFiltradas.length > 0
-                ? `${agendasFiltradas.length} horario${agendasFiltradas.length === 1 ? "" : "s"} disponible${agendasFiltradas.length === 1 ? "" : "s"} para el ${formatDate(`${fecha}T12:00:00Z`)}.`
+                ? `${agendasFiltradas.length} bloque${agendasFiltradas.length === 1 ? "" : "s"} con cupo para el ${formatDate(`${fecha}T12:00:00Z`)}. Cada cita dura 1 hora y media.`
                 : "No hay cupos libres para esa combinación."}
             </CardDescription>
           </CardHeader>
@@ -207,26 +282,53 @@ export function NuevaCitaForm({ pacientes, medicos, agendas }: NuevaCitaFormProp
                   : "Selecciona un paciente y un médico para continuar."}
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-5">
-                {agendasFiltradas.map((agenda) => {
-                  const activo = agenda.id === Number(agendaId);
-                  return (
-                    <button
-                      key={agenda.id}
-                      type="button"
-                      onClick={() => setAgendaId(String(agenda.id))}
-                      className={cn(
-                        "flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 text-sm font-medium tabular-nums transition-colors",
-                        activo
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-card hover:border-primary/40 hover:bg-primary/5"
-                      )}
-                    >
-                      {activo ? <Check className="size-3.5" /> : null}
-                      {formatTime(agenda.inicio)}
-                    </button>
-                  );
-                })}
+              <div className="space-y-3">
+                {agendasFiltradas.map((agenda) => (
+                  <div key={agenda.id} className="rounded-xl border border-border/70 bg-card p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[0.62rem] uppercase tracking-wide text-muted-foreground">
+                          Bloque de atención
+                        </p>
+                        <p className="text-sm font-medium tabular-nums">
+                          {formatTime(agenda.inicio)} – {formatTime(agenda.fin)}
+                        </p>
+                      </div>
+                      <span className="text-xs text-muted-foreground">
+                        {agenda.cuposLibres === 1
+                          ? "1 cupo de 1 h 30 min"
+                          : `${agenda.cuposLibres} cupos de 1 h 30 min`}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-[0.62rem] uppercase tracking-wide text-muted-foreground">
+                      Horas disponibles
+                    </p>
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {agenda.cupos.map((cupo) => {
+                        const activo = agenda.id === Number(agendaId) && cupo === horaInicio;
+                        return (
+                          <button
+                            key={cupo}
+                            type="button"
+                            onClick={() => {
+                              setAgendaId(String(agenda.id));
+                              setHoraInicio(cupo);
+                            }}
+                            className={cn(
+                              "flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-sm font-medium tabular-nums transition-colors",
+                              activo
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-background hover:border-primary/40 hover:bg-primary/5"
+                            )}
+                          >
+                            {activo ? <Check className="size-3.5" /> : null}
+                            {formatTime(cupo)} – {formatTime(finCita(cupo))}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </CardContent>
@@ -264,8 +366,8 @@ export function NuevaCitaForm({ pacientes, medicos, agendas }: NuevaCitaFormProp
               <div className="flex justify-between gap-3">
                 <span className="text-muted-foreground">Hora</span>
                 <span className="text-right font-medium tabular-nums">
-                  {agendaId
-                    ? formatTime(agendas.find((item) => item.id === Number(agendaId))?.inicio ?? "")
+                  {horaInicio
+                    ? `${formatTime(horaInicio)} – ${formatTime(finCita(horaInicio))}`
                     : "Sin seleccionar"}
                 </span>
               </div>

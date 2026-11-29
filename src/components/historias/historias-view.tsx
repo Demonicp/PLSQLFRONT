@@ -144,7 +144,14 @@ export function HistoriasView({
         emptyMessage="No hay historias clínicas que coincidan con los filtros."
         toolbar={
           <>
-            <Select value={pacienteId} onValueChange={(value) => setPacienteId(value ?? "TODOS")}>
+            <Select
+              value={pacienteId}
+              onValueChange={(value) => setPacienteId(value ?? "TODOS")}
+              items={{
+                TODOS: "Todos los pacientes",
+                ...Object.fromEntries(pacientes.map((paciente) => [String(paciente.id), paciente.nombreCompleto])),
+              }}
+            >
               <SelectTrigger size="sm" className="w-[200px]">
                 <SelectValue placeholder="Paciente" />
               </SelectTrigger>
@@ -158,7 +165,14 @@ export function HistoriasView({
               </SelectContent>
             </Select>
 
-            <Select value={medicoId} onValueChange={(value) => setMedicoId(value ?? "TODOS")}>
+            <Select
+              value={medicoId}
+              onValueChange={(value) => setMedicoId(value ?? "TODOS")}
+              items={{
+                TODOS: "Todos los médicos",
+                ...Object.fromEntries(medicos.map((medico) => [String(medico.id), medico.nombreCompleto])),
+              }}
+            >
               <SelectTrigger size="sm" className="w-[200px]">
                 <SelectValue placeholder="Médico" />
               </SelectTrigger>

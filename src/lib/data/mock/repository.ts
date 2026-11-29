@@ -2,6 +2,12 @@ import "server-only";
 
 import { dateKey } from "@/lib/format";
 import { normalizeText, stockEstado } from "@/lib/domain/estados";
+import {
+  DURACION_CITA_MINUTOS,
+  cuposDelBloque,
+  finCita,
+  cuposTotales as contarCupos,
+} from "@/lib/domain/agenda";
 import type {
   Agenda,
   AppRepository,
@@ -15,14 +21,18 @@ import type {
   DashboardData,
   Historia,
   HistoriaFiltros,
+  LoginInput,
   Medicamento,
   NuevaCitaInput,
   NuevaRecetaInput,
   Paciente,
+  PacienteFiltros,
   Receta,
   RecetaFiltros,
   ReporteData,
   ReporteResumen,
+  RolSesion,
+  Sesion,
   Medico,
 } from "@/lib/domain/types";
 import { getMockDb, nextId, resetMockDb } from "@/lib/data/mock/fixtures";
@@ -56,6 +66,34 @@ function addAudit(accion: string, tablaAfectada: string, detalles: unknown): voi
   });
 }
 
+function refrescarAgenda(agenda: Agenda, citas: Cita[]): Agenda {
+  const activas = citas.filter(
+    (cita) =>
+      cita.agendaId === agenda.id &&
+      (cita.estado === "PROGRAMADA" || cita.estado === "COMPLETADA")
+  );
+  const citasBloque = activas.map((cita) => ({
+    id: cita.id,
+    inicio: cita.fechaHora,
+    fin: cita.fechaFin,
+    pacienteNombre: cita.pacienteNombre,
+  }));
+  const cupos = cuposDelBloque(agenda.inicio, agenda.fin, citasBloque);
+  const pasado = new Date(agenda.fin).getTime() < Date.now();
+
+  return {
+    ...agenda,
+    citas: citasBloque,
+    cupos,
+    cuposLibres: cupos.length,
+    cuposTotales: contarCupos(agenda.inicio, agenda.fin),
+    estado: pasado ? "BLOQUEADA" : cupos.length === 0 ? "OCUPADA" : "DISPONIBLE",
+    disponible: !pasado && cupos.length > 0,
+    citaId: citasBloque[0]?.id,
+    pacienteNombre: citasBloque[0]?.pacienteNombre,
+  };
+}
+
 function medicamentoView(medicamento: Medicamento): Medicamento {
   return {
     ...medicamento,
@@ -63,18 +101,64 @@ function medicamentoView(medicamento: Medicamento): Medicamento {
   };
 }
 
+interface DemoUser {
+  usuario: string;
+  contrasena: string;
+  rol: RolSesion;
+  idEntidad?: number;
+  nombre: string;
+}
+
+const DEMO_USERS: DemoUser[] = [
+  { usuario: "admin.demo", contrasena: "demo1234", rol: "ADMIN", nombre: "Administrador Demo" },
+  { usuario: "medico.demo", contrasena: "demo1234", rol: "MEDICO", idEntidad: 101, nombre: "Dra. Camila Restrepo" },
+  { usuario: "paciente.demo", contrasena: "demo1234", rol: "PACIENTE", idEntidad: 1, nombre: "Juan David Rodríguez" },
+  { usuario: "farmaceutico.demo", contrasena: "demo1234", rol: "FARMACEUTICO", nombre: "Farmacéutico Demo" },
+  { usuario: "recepcion.demo", contrasena: "demo1234", rol: "RECEPCION", nombre: "Recepción Demo" },
+  { usuario: "auditor.demo", contrasena: "demo1234", rol: "AUDITOR", nombre: "Auditor Demo" },
+];
+
 export const mockRepository: AppRepository = {
   mode: "mock",
 
-  async getDashboard(): Promise<DashboardData> {
+  async login(input: LoginInput): Promise<Sesion> {
+    const usuario = input.usuario.trim().toLowerCase();
+    const found = DEMO_USERS.find((item) => item.usuario === usuario);
+    if (!found || found.contrasena !== input.contrasena) {
+      throw new Error("Usuario o contraseña incorrectos.");
+    }
+    addAudit("INICIO_SESION", "TBL_USUARIOS", { usuario: found.usuario, rol: found.rol });
+    return {
+      idUsuario: 900 + DEMO_USERS.indexOf(found),
+      usuario: found.usuario,
+      rol: found.rol,
+      idEntidad: found.idEntidad,
+      nombre: found.nombre,
+    };
+  },
+
+  async cerrarSesion(): Promise<void> {
+    // Sin estado de sesión en el repositorio simulado.
+  },
+
+  async getDashboard(opciones?: { pacienteId?: number; medicoId?: number }): Promise<DashboardData> {
     const db = getMockDb();
-    const citas = db.citas;
+    const citas = db.citas.filter(
+      (cita) =>
+        (!opciones?.pacienteId || cita.pacienteId === opciones.pacienteId) &&
+        (!opciones?.medicoId || cita.medicoId === opciones.medicoId)
+    );
     const hoy = dateKey(new Date().toISOString());
     const citasHoy = citas.filter((cita) => dateKey(cita.fechaHora) === hoy).length;
     const programadas = citas.filter((cita) => cita.estado === "PROGRAMADA").length;
     const completadas = citas.filter((cita) => cita.estado === "COMPLETADA").length;
     const canceladas = citas.filter((cita) => cita.estado === "CANCELADA").length;
-    const recetasPendientes = db.recetas.filter((receta) => receta.estado === "PENDIENTE").length;
+    const recetasPendientes = db.recetas.filter(
+      (receta) =>
+        receta.estado === "PENDIENTE" &&
+        (!opciones?.pacienteId || receta.pacienteId === opciones.pacienteId) &&
+        (!opciones?.medicoId || receta.medicoId === opciones.medicoId)
+    ).length;
     const alertas = db.medicamentos
       .map(medicamentoView)
       .filter((medicamento) => medicamento.estadoStock !== "OK")
@@ -95,7 +179,9 @@ export const mockRepository: AppRepository = {
       citasProgramadas: programadas,
       citasCompletadas: completadas,
       citasCanceladas: canceladas,
-      pacientesActivos: db.pacientes.length,
+      pacientesActivos: opciones?.medicoId
+        ? new Set(citas.map((cita) => cita.pacienteId)).size
+        : db.pacientes.length,
       medicosActivos: db.medicos.length,
       recetasPendientes,
       stockCritico: alertas.length,
@@ -133,7 +219,35 @@ export const mockRepository: AppRepository = {
     const agenda = db.agendas.find((item) => item.id === input.agendaId);
     if (!agenda) throw new Error("No se encontró la agenda seleccionada.");
     if (agenda.medicoId !== medico.id) throw new Error("La agenda no pertenece al médico seleccionado.");
-    if (!agenda.disponible) throw new Error("El horario seleccionado ya no está disponible.");
+    if (!input.inicio) throw new Error("Selecciona un horario.");
+
+    const inicioMs = new Date(input.inicio).getTime();
+    const inicioBloque = new Date(agenda.inicio).getTime();
+    const finBloque = new Date(agenda.fin).getTime();
+    const duracion = DURACION_CITA_MINUTOS * 60_000;
+
+    if (inicioMs < inicioBloque || inicioMs + duracion > finBloque) {
+      throw new Error("La hora elegida no cabe dentro del bloque.");
+    }
+    if ((inicioMs - inicioBloque) % duracion !== 0) {
+      throw new Error("La hora debe iniciar en un cupo de 3 horas.");
+    }
+
+    const claveDia = dateKey(new Date(inicioMs).toISOString());
+    const solapa = db.citas.some(
+      (cita) =>
+        cita.medicoId === medico.id &&
+        cita.estado === "PROGRAMADA" &&
+        dateKey(cita.fechaHora) === claveDia &&
+        inicioMs < new Date(cita.fechaFin).getTime() &&
+        inicioMs + duracion > new Date(cita.fechaHora).getTime()
+    );
+    if (solapa) throw new Error("El médico ya tiene una cita en ese horario.");
+
+    const actual = refrescarAgenda(agenda, db.citas);
+    if (!actual.cupos.some((cupo) => new Date(cupo).getTime() === inicioMs)) {
+      throw new Error("El horario seleccionado ya no está disponible.");
+    }
 
     const cita: Cita = {
       id: nextId(db.counters, "cita"),
@@ -145,18 +259,15 @@ export const mockRepository: AppRepository = {
       medicoNombre: medico.nombreCompleto,
       especialidad: medico.especialidad,
       agendaId: agenda.id,
-      fechaHora: agenda.inicio,
-      fechaFin: agenda.fin,
+      fechaHora: new Date(inicioMs).toISOString(),
+      fechaFin: finCita(new Date(inicioMs).toISOString()),
       fechaRegistro: new Date().toISOString(),
       estado: "PROGRAMADA",
       motivo: input.motivo?.trim() || "Consulta médica",
     };
 
     db.citas.push(cita);
-    agenda.disponible = false;
-    agenda.estado = "OCUPADA";
-    agenda.citaId = cita.id;
-    agenda.pacienteNombre = paciente.nombreCompleto;
+    Object.assign(agenda, refrescarAgenda(agenda, db.citas));
     addAudit("CREAR_CITA", "TBL_CITAS", {
       citaId: cita.id,
       paciente: paciente.nombreCompleto,
@@ -174,10 +285,7 @@ export const mockRepository: AppRepository = {
     cita.estado = "CANCELADA";
     const agenda = db.agendas.find((item) => item.id === cita.agendaId);
     if (agenda) {
-      agenda.disponible = true;
-      agenda.estado = "DISPONIBLE";
-      delete agenda.citaId;
-      delete agenda.pacienteNombre;
+      Object.assign(agenda, refrescarAgenda(agenda, db.citas));
     }
     addAudit("CANCELAR_CITA", "TBL_CITAS", {
       citaId: cita.id,
@@ -214,19 +322,30 @@ export const mockRepository: AppRepository = {
   },
 
   async getAgendas(filtros?: { medicoId?: number; desde?: string; hasta?: string }): Promise<Agenda[]> {
-    return getMockDb()
-      .agendas.filter((agenda) => {
+    const db = getMockDb();
+    return db.agendas
+      .filter((agenda) => {
         if (filtros?.medicoId && agenda.medicoId !== filtros.medicoId) return false;
         const key = dateKey(agenda.inicio);
         if (filtros?.desde && key < filtros.desde) return false;
         if (filtros?.hasta && key > filtros.hasta) return false;
         return true;
       })
+      .map((agenda) => refrescarAgenda(agenda, db.citas))
       .sort((a, b) => a.inicio.localeCompare(b.inicio));
   },
 
-  async getPacientes(): Promise<Paciente[]> {
-    return [...getMockDb().pacientes].sort((a, b) => a.nombreCompleto.localeCompare(b.nombreCompleto));
+  async getPacientes(filtros?: PacienteFiltros): Promise<Paciente[]> {
+    const db = getMockDb();
+    if (!filtros?.medicoId) {
+      return [...db.pacientes].sort((a, b) => a.nombreCompleto.localeCompare(b.nombreCompleto));
+    }
+    const ids = new Set(
+      db.citas.filter((cita) => cita.medicoId === filtros.medicoId).map((cita) => cita.pacienteId)
+    );
+    return db.pacientes
+      .filter((paciente) => ids.has(paciente.id))
+      .sort((a, b) => a.nombreCompleto.localeCompare(b.nombreCompleto));
   },
 
   async getMedicos(): Promise<Medico[]> {
@@ -294,6 +413,7 @@ export const mockRepository: AppRepository = {
       .recetas.filter((receta) => {
         if (filtros?.estado && receta.estado !== filtros.estado) return false;
         if (filtros?.pacienteId && receta.pacienteId !== filtros.pacienteId) return false;
+        if (filtros?.medicoId && receta.medicoId !== filtros.medicoId) return false;
         if (filtros?.texto) {
           const haystack = normalizeText(
             `${receta.pacienteNombre} ${receta.medicoNombre} ${receta.items.map((item) => item.medicamento).join(" ")}`
@@ -417,10 +537,15 @@ export const mockRepository: AppRepository = {
       .sort((a, b) => b.fechaHora.localeCompare(a.fechaHora));
   },
 
-  async getReportes(desde: string, hasta: string): Promise<ReporteData> {
+  async getReportes(
+    desde: string,
+    hasta: string,
+    opciones?: { medicoId?: number }
+  ): Promise<ReporteData> {
     const db = getMockDb();
     const citas = db.citas
       .filter((cita) => {
+        if (opciones?.medicoId && cita.medicoId !== opciones.medicoId) return false;
         const key = dateKey(cita.fechaHora);
         return key >= desde && key <= hasta;
       })
@@ -437,6 +562,7 @@ export const mockRepository: AppRepository = {
       programadas,
       porcentajeCancelacion: citas.length ? Number(((canceladas / citas.length) * 100).toFixed(1)) : 0,
       recetasEmitidas: db.recetas.filter((receta) => {
+        if (opciones?.medicoId && receta.medicoId !== opciones.medicoId) return false;
         const key = dateKey(receta.fechaEmision);
         return key >= desde && key <= hasta;
       }).length,

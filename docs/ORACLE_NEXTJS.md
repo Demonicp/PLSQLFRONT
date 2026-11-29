@@ -74,36 +74,42 @@ DATA_SOURCE=mock
 
 | Función | `mock` | `oracle` |
 | --- | --- | --- |
+| Login por roles | ✅ | ✅ `PKG_SEGURIDAD.PRO_INICIAR_SESION` |
 | Dashboard, listas, filtros, reportes | ✅ | ✅ (lecturas `SELECT`) |
 | Detalle de cita / historia / receta | ✅ | ✅ |
-| Crear cita | ✅ | ❌ mensaje amigable |
-| Cancelar cita / cancelación masiva | ✅ | ❌ |
-| Registrar consulta | ✅ | ❌ |
-| Emitir receta | ✅ | ❌ |
-| Dispensar receta (descuenta stock) | ✅ | ❌ |
+| Crear cita (HU01) | ✅ | ✅ `PKG_CITAS.PRO_RESERVAR_CITA` |
+| Cancelar cita (HU02) | ✅ | ✅ `PKG_CITAS.PRO_CANCELAR_CITA` |
+| Cancelación masiva | ✅ | ❌ pendiente (HU09) |
+| Registrar consulta | ✅ | ❌ pendiente (HU03) |
+| Emitir receta | ✅ | ❌ pendiente (HU05) |
+| Dispensar receta (descuenta stock) | ✅ | ❌ pendiente (HU05) |
 | Auditoría | ✅ | ✅ (lectura de `LOG_AUDITORIA`) |
 
-Las escrituras están bloqueadas en modo Oracle **a propósito**: todavía no existen los paquetes
-PL/SQL del backend. En cuanto se implementen, basta con reemplazar los métodos de
-`src/lib/data/oracle/repository.ts` (`crearCita`, `cancelarCita`, `registrarConsulta`,
-`crearReceta`, `dispensarReceta`, `cancelarCitas`) por llamadas `BEGIN … END;` usando
-`connection.execute`.
+El login y el módulo de citas ya están implementados en PL/SQL. Las funciones pendientes lanzan un
+mensaje amigable desde `src/lib/data/oracle/repository.ts`; se conectarán a los paquetes
+`PKG_HISTORIA` y `PKG_FARMACIA` cuando existan.
 
 ## 6. Tablas utilizadas
 
 | Tabla | Uso en la UI |
 | --- | --- |
-| `TBL_PARAMETROS` | Catálogos: especialidades, géneros, grupos sanguíneos |
-| `TBL_USUARIOS` | Cuentas (pendiente para autenticación real) |
+| `TBL_PARAMETROS` | Catálogos: estados, géneros, sangre, especialidades, categorías, documentos y tipo de entidad |
+| `TBL_USUARIOS` | Cuentas con rol (`ID_TIPO_ENTIDAD`), intentos fallidos y último acceso |
 | `TBL_PACIENTES` | Directorio de pacientes |
 | `TBL_MEDICOS` | Directorio de médicos y especialidad |
-| `TBL_AGENDAS_MEDICOS` | Cupos disponibles por fecha y hora |
-| `TBL_CITAS` | Citas médicas (`3` programada, `4` completada, `5` cancelada) |
+| `TBL_AGENDAS_MEDICOS` | Bloques de jornada (`60` con cupo, `61` lleno, `62` cancelado, `63` vencido) |
+| `TBL_CITAS` | Citas con hora propia de inicio/fin (`3` programada, `23` confirmada, `4` atendida, `5` cancelada, `24` no asistió) |
 | `TBL_HISTORIAS_CLINICAS` | Diagnóstico y notas de cada atención |
-| `TBL_RECETAS_MEDICAS` | Cabecera de las recetas |
-| `TBL_DETALLES_RECETAS` | Medicamentos de cada receta y cantidad pendiente |
+| `TBL_RECETAS_MEDICAS` | Cabecera (`29`/`30` pendiente, `31` dispensada, `32` anulada) |
+| `TBL_DETALLES_RECETAS` | Medicamentos (`33`/`34` pendiente, `35` dispensado, `36` anulado) |
 | `TBL_MEDICAMENTOS` | Inventario de farmacia |
-| `LOG_AUDITORIA` | Trazabilidad de acciones |
+| `LOG_AUDITORIA` | Trazabilidad (tabla sin dependencias) |
+
+Cada agenda es un **bloque de atención** (por ejemplo 07:00–12:00) y cada cita dura **1 h 30 min**
+(`PKG_CITAS.C_DURACION_MINUTOS = 90`). En ese bloque los cupos son 07:00–08:30, 08:30–10:00 y
+10:00–11:30; de 11:30 a 12:00 no cabe otra cita. La disponibilidad son los inicios alineados a 90
+minutos que no se cruzan con citas activas; el no-solapamiento se valida **por médico y fecha**
+(`PKG_CITAS.PRO_RESERVAR_CITA` bloquea los bloques del día antes de insertar).
 
 ## 7. Arquitectura de la conexión
 
@@ -141,6 +147,8 @@ Detalles importantes:
 ## 9. Seguridad
 
 - Nunca imprimas ni registres la contraseña; el pool solo se crea con variables de entorno.
-- Antes de producción hay que añadir autenticación real (`TBL_USUARIOS`) y validar permisos
-  **dentro** de cada Server Action, no solo ocultando el menú.
+- La autenticación se valida en `PKG_SEGURIDAD` (SHA-256, bloqueo tras 3 intentos) y la sesión viaja
+  en una cookie firmada con HMAC (`AUTH_SECRET`). Cambia `AUTH_SECRET` fuera de desarrollo.
+- El Proxy hace una comprobación optimista; **la autorización real se repite** en el layout y en cada
+  Server Action con `requireSesion`/`requireRol`.
 - Revisa `pnpm lint` y `pnpm typecheck` después de cualquier cambio en la capa Oracle.

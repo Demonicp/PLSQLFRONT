@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getRepository } from "@/lib/data";
+import { requireRol } from "@/lib/auth/dal";
 import type {
   ActionResult,
   CancelarCitaInput,
@@ -14,6 +15,7 @@ const nuevaCitaSchema = z.object({
   pacienteId: z.number().int().positive(),
   medicoId: z.number().int().positive(),
   agendaId: z.number().int().positive(),
+  inicio: z.string().min(1, "Selecciona un horario."),
   motivo: z.string().max(300).optional(),
 });
 
@@ -37,13 +39,32 @@ function refreshCitas(): void {
 }
 
 export async function crearCitaAction(input: NuevaCitaInput): Promise<ActionResult> {
+  const sesion = await requireRol(["ADMIN", "MEDICO", "RECEPCION", "PACIENTE"]);
   const parsed = nuevaCitaSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, message: "Revisa los datos de la cita." };
   }
 
+  const data: NuevaCitaInput = { ...parsed.data };
+
   try {
-    const cita = await getRepository().crearCita(parsed.data);
+    if (sesion.rol === "PACIENTE") {
+      if (!sesion.idEntidad) {
+        return { ok: false, message: "Tu usuario no tiene un paciente asociado." };
+      }
+      data.pacienteId = sesion.idEntidad;
+    } else if (sesion.rol === "MEDICO") {
+      if (!sesion.idEntidad) {
+        return { ok: false, message: "Tu usuario no tiene un médico asociado." };
+      }
+      const agendas = await getRepository().getAgendas({ medicoId: sesion.idEntidad });
+      if (!agendas.some((agenda) => agenda.id === data.agendaId)) {
+        return { ok: false, message: "Solo puedes agendar en tu propia agenda." };
+      }
+      data.medicoId = sesion.idEntidad;
+    }
+
+    const cita = await getRepository().crearCita(data);
     refreshCitas();
     return { ok: true, message: "Cita agendada correctamente.", id: cita.id };
   } catch (error) {
@@ -55,12 +76,24 @@ export async function crearCitaAction(input: NuevaCitaInput): Promise<ActionResu
 }
 
 export async function cancelarCitaAction(input: CancelarCitaInput): Promise<ActionResult> {
+  const sesion = await requireRol(["ADMIN", "MEDICO", "RECEPCION", "PACIENTE"]);
   const parsed = cancelarCitaSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, message: "No se pudo identificar la cita." };
   }
 
   try {
+    const cita = await getRepository().getCita(parsed.data.citaId);
+    if (!cita) {
+      return { ok: false, message: "No se encontró la cita." };
+    }
+    if (sesion.rol === "PACIENTE" && cita.pacienteId !== sesion.idEntidad) {
+      return { ok: false, message: "Solo puedes cancelar tus propias citas." };
+    }
+    if (sesion.rol === "MEDICO" && cita.medicoId !== sesion.idEntidad) {
+      return { ok: false, message: "Solo puedes cancelar las citas de tu agenda." };
+    }
+
     await getRepository().cancelarCita(parsed.data);
     refreshCitas();
     return { ok: true, message: "Cita cancelada. El horario quedó disponible." };
@@ -73,6 +106,7 @@ export async function cancelarCitaAction(input: CancelarCitaInput): Promise<Acti
 }
 
 export async function cancelarCitasAction(input: CancelarCitasInput): Promise<ActionResult> {
+  await requireRol(["ADMIN", "RECEPCION"]);
   const parsed = cancelarCitasSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, message: "Revisa el médico y la fecha seleccionados." };
