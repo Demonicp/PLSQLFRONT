@@ -23,6 +23,7 @@ import type {
   CancelarCitaInput,
   Cita,
   CitaFiltros,
+  ConsultaInput,
   DashboardData,
   Historia,
   HistoriaFiltros,
@@ -46,6 +47,13 @@ function friendlyOracleError(error: unknown): string {
   if (message.includes("ORA-20011")) return "La agenda seleccionada ya no existe.";
   if (message.includes("ORA-20012")) return "La cita indicada no existe.";
   if (message.includes("ORA-20013")) return "No se puede cancelar esta cita.";
+  if (message.includes("ORA-20030")) return "El ID de la cita es obligatorio.";
+  if (message.includes("ORA-20031")) return "El diagnóstico es obligatorio.";
+  if (message.includes("ORA-20032")) return "La cita indicada no existe.";
+  if (message.includes("ORA-20033")) {
+    return "Solo se puede registrar la consulta de una cita Programada o Confirmada.";
+  }
+  if (message.includes("ORA-20034")) return "La cita ya tiene una historia clínica registrada.";
   if (message.includes("ORA-20001")) return "Usuario o contraseña incorrectos.";
   if (message.includes("ORA-20002")) return "Usuario bloqueado. Contacta al administrador.";
   if (message.includes("ORA-20003")) return "Usuario inactivo. Contacta al administrador.";
@@ -894,8 +902,37 @@ export const oracleRepository: AppRepository = {
     return writeUnavailable();
   },
 
-  async registrarConsulta(): Promise<Historia> {
-    return writeUnavailable();
+  async registrarConsulta(input: ConsultaInput): Promise<Historia> {
+    const notas = input.motivoConsulta
+      ? `Motivo: ${input.motivoConsulta}${input.notas ? `\n${input.notas}` : ""}`
+      : input.notas ?? null;
+
+    try {
+      await withOracleConnection((connection) =>
+        connection.execute(
+          `BEGIN
+             DBMS_SESSION.SET_IDENTIFIER(:actor);
+             PKG_HISTORIA.PRO_REGISTRAR_CONSULTA(:cita, :diagnostico, :notas);
+           END;`,
+          {
+            actor: "web",
+            cita: input.citaId,
+            diagnostico: input.diagnostico,
+            notas,
+          }
+        )
+      );
+
+      const historia = (await this.getHistorias()).find(
+        (item) => item.citaId === input.citaId
+      );
+      if (!historia) {
+        throw new Error("La consulta se registró pero no se pudo recuperar la historia.");
+      }
+      return historia;
+    } catch (error) {
+      throw new Error(friendlyOracleError(error));
+    }
   },
 
   async crearReceta(): Promise<Receta> {

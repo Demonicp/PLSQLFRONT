@@ -27,7 +27,7 @@ cp .env.local.example .env.local
 | --- | --- | --- |
 | `DATA_SOURCE` | `mock` \| `oracle` | Origen de datos de la aplicación |
 | `ORACLE_USER` | `PROYECTOPLSQL` | Usuario del esquema |
-| `ORACLE_PASSWORD` | *(secreto)* | Contraseña del usuario |
+| `ORACLE_PASSWORD` | *(secreto, en `.env.local`)* | Contraseña del usuario Oracle (no se versiona) |
 | `ORACLE_CONNECT_STRING` | `localhost:1521/XE` | Host, puerto y servicio |
 | `ORACLE_POOL_MIN` | `1` | Conexiones mínimas del pool |
 | `ORACLE_POOL_MAX` | `4` | Conexiones máximas del pool |

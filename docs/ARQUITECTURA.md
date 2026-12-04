@@ -307,7 +307,7 @@ Ejemplo: “registrar consulta” (ya existe, sirve de guía).
 ```env
 DATA_SOURCE=oracle            # o mock
 ORACLE_USER=PROYECTOPLSQL
-ORACLE_PASSWORD=TU_CLAVE
+ORACLE_PASSWORD=TU_CLAVE      # clave real en .env.local (no se versiona)
 ORACLE_CONNECT_STRING=localhost:1521/XE
 AUTH_SECRET=<cadena aleatoria de 32 bytes en hex>
 ```
@@ -321,8 +321,9 @@ pnpm build
 pnpm db:check     # prueba la conexión Oracle
 ```
 
-Credenciales de prueba: `ADMIN`, `RECEPCION`, `AUDITOR`, `FARMACEUTICO01`, `dr.jhon.cano`,
-`sergio.rivera` — clave `TU_CLAVE`. En mock: `admin.demo`, `medico.demo`, etc. — clave `demo1234`.
+Credenciales de **login**: `ADMIN`, `RECEPCION`, `AUDITOR`, `FARMACEUTICO01`, `dr.jhon.cano`,
+`sergio.rivera` — clave `NuevaPassword1`. En mock: `admin.demo`, `medico.demo`, etc. — clave `demo1234`.
+La clave de **conexión a Oracle** (`ORACLE_PASSWORD`) es distinta y vive en `.env.local`.
 
 ---
 

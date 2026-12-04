@@ -43,16 +43,19 @@ cp .env.local.example .env.local
 
 Completa `ORACLE_PASSWORD` y `AUTH_SECRET`, y ejecuta `pnpm db:check`. Más detalle en [`docs/ORACLE_NEXTJS.md`](docs/ORACLE_NEXTJS.md).
 
-### Credenciales de prueba (Oracle)
+### Credenciales de prueba (login)
 
 | Rol | Usuario | Clave |
 | --- | --- | --- |
-| Administrador | `ADMIN` | `TU_CLAVE` |
-| Recepción | `RECEPCION` | `TU_CLAVE` |
-| Médico | `dr.jhon.cano` | `TU_CLAVE` |
-| Paciente | `sergio.rivera` | `TU_CLAVE` |
-| Farmacéutico | `FARMACEUTICO01` | `TU_CLAVE` |
-| Auditor | `AUDITOR` | `TU_CLAVE` |
+| Administrador | `ADMIN` | `NuevaPassword1` |
+| Recepción | `RECEPCION` | `NuevaPassword1` |
+| Médico | `dr.jhon.cano` | `NuevaPassword1` |
+| Paciente | `sergio.rivera` | `NuevaPassword1` |
+| Farmacéutico | `FARMACEUTICO01` | `NuevaPassword1` |
+| Auditor | `AUDITOR` | `NuevaPassword1` |
+
+> `NuevaPassword1` es la clave de **login** de todos los usuarios demo. La clave de **conexión a
+> Oracle** (`ORACLE_PASSWORD`) es distinta y vive en `.env.local` (no se versiona).
 
 En modo `mock`: `admin.demo`, `medico.demo`, `paciente.demo`, `farmaceutico.demo`, `recepcion.demo`, `auditor.demo` — clave `demo1234`.
 
