@@ -80,14 +80,14 @@ DATA_SOURCE=mock
 | Crear cita (HU01) | ✅ | ✅ `PKG_CITAS.PRO_RESERVAR_CITA` |
 | Cancelar cita (HU02) | ✅ | ✅ `PKG_CITAS.PRO_CANCELAR_CITA` |
 | Cancelación masiva | ✅ | ❌ pendiente (HU09) |
-| Registrar consulta | ✅ | ❌ pendiente (HU03) |
+| Registrar consulta (HU03) | ✅ | ✅ `PKG_HISTORIA.PRO_REGISTRAR_CONSULTA` |
 | Emitir receta | ✅ | ❌ pendiente (HU05) |
 | Dispensar receta (descuenta stock) | ✅ | ❌ pendiente (HU05) |
 | Auditoría | ✅ | ✅ (lectura de `LOG_AUDITORIA`) |
 
-El login y el módulo de citas ya están implementados en PL/SQL. Las funciones pendientes lanzan un
-mensaje amigable desde `src/lib/data/oracle/repository.ts`; se conectarán a los paquetes
-`PKG_HISTORIA` y `PKG_FARMACIA` cuando existan.
+El login, el módulo de citas y el registro de consulta (HU03) ya están implementados en PL/SQL.
+Las funciones pendientes lanzan un mensaje amigable desde `src/lib/data/oracle/repository.ts`; se
+conectarán a `PKG_FARMACIA` cuando exista.
 
 ## 6. Tablas utilizadas
 
