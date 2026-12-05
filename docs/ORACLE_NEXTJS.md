@@ -81,13 +81,14 @@ DATA_SOURCE=mock
 | Cancelar cita (HU02) | ✅ | ✅ `PKG_CITAS.PRO_CANCELAR_CITA` |
 | Cancelación masiva | ✅ | ❌ pendiente (HU09) |
 | Registrar consulta (HU03) | ✅ | ✅ `PKG_HISTORIA.PRO_REGISTRAR_CONSULTA` |
-| Emitir receta | ✅ | ❌ pendiente (HU05) |
-| Dispensar receta (descuenta stock) | ✅ | ❌ pendiente (HU05) |
+| Emitir receta (HU05) | ✅ | ✅ `PKG_FARMACIA.PRO_EMITIR_RECETA` |
+| Dispensar receta parcial/completa (HU05) | ✅ | ✅ `PKG_FARMACIA.PRO_DISPENSAR_RECETA` |
+| Anular receta (HU05) | ✅ | ✅ `PKG_FARMACIA.PRO_ANULAR_RECETA` |
+| Alerta de stock mínimo (HU06) | ✅ | ✅ `TRG_ALERTA_STOCK` |
 | Auditoría | ✅ | ✅ (lectura de `LOG_AUDITORIA`) |
 
-El login, el módulo de citas y el registro de consulta (HU03) ya están implementados en PL/SQL.
-Las funciones pendientes lanzan un mensaje amigable desde `src/lib/data/oracle/repository.ts`; se
-conectarán a `PKG_FARMACIA` cuando exista.
+El login, las citas, las consultas y las recetas están implementados en PL/SQL. La única función
+pendiente es la cancelación masiva (HU09).
 
 ## 6. Tablas utilizadas
 
@@ -100,9 +101,9 @@ conectarán a `PKG_FARMACIA` cuando exista.
 | `TBL_AGENDAS_MEDICOS` | Bloques de jornada (`60` con cupo, `61` lleno, `62` cancelado, `63` vencido) |
 | `TBL_CITAS` | Citas con hora propia de inicio/fin (`3` programada, `23` confirmada, `4` atendida, `5` cancelada, `24` no asistió) |
 | `TBL_HISTORIAS_CLINICAS` | Diagnóstico y notas de cada atención |
-| `TBL_RECETAS_MEDICAS` | Cabecera (`29`/`30` pendiente, `31` dispensada, `32` anulada) |
-| `TBL_DETALLES_RECETAS` | Medicamentos (`33`/`34` pendiente, `35` dispensado, `36` anulado) |
-| `TBL_MEDICAMENTOS` | Inventario de farmacia |
+| `TBL_RECETAS_MEDICAS` | Cabecera (`29` emitida, `30` parcial, `31` dispensada, `32` anulada) |
+| `TBL_DETALLES_RECETAS` | Medicamentos (`33` pendiente, `34` parcial, `35` dispensado, `36` anulado) |
+| `TBL_MEDICAMENTOS` | Inventario de farmacia (HU06 alerta de stock) |
 | `LOG_AUDITORIA` | Trazabilidad (tabla sin dependencias) |
 
 Cada agenda es un **bloque de atención** (por ejemplo 07:00–12:00) y cada cita dura **1 h 30 min**

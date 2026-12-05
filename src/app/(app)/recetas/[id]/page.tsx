@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ClipboardList, Pill, Stethoscope, UserRound } from "lucide-react";
 import { getRepository } from "@/lib/data";
+import { requireSesionConEntidad } from "@/lib/auth/dal";
 import { formatDateLong, formatDateTime } from "@/lib/format";
 import { PageHeader } from "@/components/common/page-header";
 import { RecetaEstadoBadge } from "@/components/common/status-badge";
+import { AnularRecetaButton } from "@/components/recetas/anular-receta-button";
 import { DispensarButton } from "@/components/recetas/dispensar-button";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button-link";
@@ -33,8 +35,17 @@ export default async function RecetaDetallePage({
   const numericId = Number(id);
   if (!Number.isInteger(numericId) || numericId <= 0) notFound();
 
+  const sesion = await requireSesionConEntidad();
   const receta = await getRepository().getReceta(numericId);
   if (!receta) notFound();
+  if (sesion.rol === "PACIENTE" && receta.pacienteId !== sesion.idEntidad) notFound();
+  if (sesion.rol === "MEDICO" && receta.medicoId !== sesion.idEntidad) notFound();
+
+  const puedeDispensar = sesion.rol === "ADMIN" || sesion.rol === "FARMACEUTICO";
+  const puedeAnular =
+    (sesion.rol === "ADMIN" ||
+      (sesion.rol === "MEDICO" && receta.medicoId === sesion.idEntidad)) &&
+    (receta.estado === "PENDIENTE" || receta.estado === "PARCIAL");
 
   return (
     <div className="space-y-6">
@@ -48,7 +59,12 @@ export default async function RecetaDetallePage({
               <ArrowLeft className="size-4" />
               Volver
             </ButtonLink>
-            {receta.estado === "PENDIENTE" ? <DispensarButton recetaId={receta.id} /> : null}
+            {receta.estado === "PENDIENTE" || receta.estado === "PARCIAL" ? (
+              <>
+                {puedeDispensar ? <DispensarButton recetaId={receta.id} /> : null}
+                {puedeAnular ? <AnularRecetaButton recetaId={receta.id} /> : null}
+              </>
+            ) : null}
           </>
         }
       />
@@ -97,10 +113,20 @@ export default async function RecetaDetallePage({
                           className={
                             item.estado === "DISPENSADA"
                               ? "border-teal-200 bg-teal-50 text-teal-700"
-                              : "border-amber-200 bg-amber-50 text-amber-700"
+                              : item.estado === "ANULADA"
+                                ? "border-slate-200 bg-slate-50 text-slate-600"
+                                : item.estado === "PARCIAL"
+                                  ? "border-orange-200 bg-orange-50 text-orange-700"
+                                  : "border-amber-200 bg-amber-50 text-amber-700"
                           }
                         >
-                          {item.estado === "DISPENSADA" ? "Dispensado" : "Pendiente"}
+                          {item.estado === "DISPENSADA"
+                            ? "Dispensado"
+                            : item.estado === "ANULADA"
+                              ? "Anulado"
+                              : item.estado === "PARCIAL"
+                                ? "Parcial"
+                                : "Pendiente"}
                         </Badge>
                       </TableCell>
                     </TableRow>

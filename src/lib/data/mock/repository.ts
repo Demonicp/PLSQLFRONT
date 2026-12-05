@@ -155,7 +155,7 @@ export const mockRepository: AppRepository = {
     const canceladas = citas.filter((cita) => cita.estado === "CANCELADA").length;
     const recetasPendientes = db.recetas.filter(
       (receta) =>
-        receta.estado === "PENDIENTE" &&
+        (receta.estado === "PENDIENTE" || receta.estado === "PARCIAL") &&
         (!opciones?.pacienteId || receta.pacienteId === opciones.pacienteId) &&
         (!opciones?.medicoId || receta.medicoId === opciones.medicoId)
     ).length;
@@ -411,7 +411,11 @@ export const mockRepository: AppRepository = {
   async getRecetas(filtros?: RecetaFiltros): Promise<Receta[]> {
     return getMockDb()
       .recetas.filter((receta) => {
-        if (filtros?.estado && receta.estado !== filtros.estado) return false;
+        if (filtros?.estado === "PENDIENTE") {
+          if (receta.estado !== "PENDIENTE" && receta.estado !== "PARCIAL") return false;
+        } else if (filtros?.estado && receta.estado !== filtros.estado) {
+          return false;
+        }
         if (filtros?.pacienteId && receta.pacienteId !== filtros.pacienteId) return false;
         if (filtros?.medicoId && receta.medicoId !== filtros.medicoId) return false;
         if (filtros?.texto) {
@@ -440,9 +444,6 @@ export const mockRepository: AppRepository = {
       const medicamento = db.medicamentos.find((candidate) => candidate.id === item.medicamentoId);
       if (!medicamento) throw new Error("Uno de los medicamentos no existe.");
       if (item.cantidad <= 0) throw new Error("Las cantidades deben ser mayores a cero.");
-      if (medicamento.stockDisponible < item.cantidad) {
-        throw new Error(`Stock insuficiente de ${medicamento.nombre}. Disponible: ${medicamento.stockDisponible}.`);
-      }
       return {
         id: nextId(db.counters, "detalle"),
         medicamentoId: medicamento.id,
@@ -486,32 +487,64 @@ export const mockRepository: AppRepository = {
     const db = getMockDb();
     const receta = db.recetas.find((item) => item.id === id);
     if (!receta) throw new Error("No se encontró la receta.");
-    if (receta.estado !== "PENDIENTE") throw new Error("La receta ya fue dispensada o anulada.");
-
-    for (const item of receta.items) {
-      const medicamento = db.medicamentos.find((candidate) => candidate.id === item.medicamentoId);
-      if (!medicamento) continue;
-      if (medicamento.stockDisponible < item.cantidadPendiente) {
-        throw new Error(`Stock insuficiente de ${medicamento.nombre} para dispensar la receta.`);
-      }
+    if (receta.estado === "DISPENSADA" || receta.estado === "ANULADA") {
+      throw new Error("La receta ya fue dispensada o anulada.");
     }
 
+    let entregadas = 0;
     receta.items.forEach((item) => {
+      if (item.cantidadPendiente <= 0) {
+        item.estado = "DISPENSADA";
+        return;
+      }
       const medicamento = db.medicamentos.find((candidate) => candidate.id === item.medicamentoId);
-      if (!medicamento) return;
-      medicamento.stockDisponible -= item.cantidadPendiente;
-      medicamento.estadoStock = stockEstado(medicamento.stockDisponible, medicamento.stockMinimo);
-      item.cantidadPendiente = 0;
-      item.estado = "DISPENSADA";
+      const entrega = medicamento
+        ? Math.min(item.cantidadPendiente, Math.max(0, medicamento.stockDisponible))
+        : 0;
+      if (medicamento && entrega > 0) {
+        medicamento.stockDisponible -= entrega;
+        medicamento.estadoStock = stockEstado(medicamento.stockDisponible, medicamento.stockMinimo);
+      }
+      item.cantidadPendiente -= entrega;
+      item.estado = item.cantidadPendiente === 0 ? "DISPENSADA" : "PARCIAL";
+      entregadas += entrega;
     });
 
-    receta.estado = "DISPENSADA";
+    const pendientes = receta.items.reduce((total, item) => total + item.cantidadPendiente, 0);
+    receta.estado = pendientes === 0 ? "DISPENSADA" : "PARCIAL";
     const historia = db.historias.find((item) => item.id === receta.historiaId);
-    if (historia) historia.recetaEstado = "DISPENSADA";
+    if (historia) historia.recetaEstado = receta.estado;
     addAudit("DISPENSAR_RECETA", "TBL_RECETAS_MEDICAS", {
       recetaId: receta.id,
       paciente: receta.pacienteNombre,
-      items: receta.items.length,
+      entregadas,
+      pendientes,
+    });
+  },
+
+  async anularReceta(
+    id: number,
+    opciones?: { motivo?: string; medicoId?: number }
+  ): Promise<void> {
+    const db = getMockDb();
+    const receta = db.recetas.find((item) => item.id === id);
+    if (!receta) throw new Error("No se encontró la receta.");
+    if (receta.estado === "DISPENSADA" || receta.estado === "ANULADA") {
+      throw new Error("La receta ya fue dispensada o anulada.");
+    }
+
+    receta.items.forEach((item) => {
+      if (item.estado !== "DISPENSADA") {
+        item.estado = "ANULADA";
+        item.cantidadPendiente = 0;
+      }
+    });
+    receta.estado = "ANULADA";
+    const historia = db.historias.find((item) => item.id === receta.historiaId);
+    if (historia) historia.recetaEstado = "ANULADA";
+    addAudit("ANULAR_RECETA", "TBL_RECETAS_MEDICAS", {
+      recetaId: receta.id,
+      motivo: opciones?.motivo ?? null,
     });
   },
 

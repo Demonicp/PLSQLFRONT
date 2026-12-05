@@ -28,5 +28,9 @@ export default async function RecetasPage() {
         : repository.getPacientes(),
   ]);
 
-  return <RecetasView recetas={recetas} pacientes={pacientes} />;
+  const puedeEmitir = sesion.rol === "ADMIN" || sesion.rol === "MEDICO";
+
+  return (
+    <RecetasView recetas={recetas} pacientes={pacientes} puedeEmitir={puedeEmitir} />
+  );
 }

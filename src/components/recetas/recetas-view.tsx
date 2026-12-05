@@ -19,9 +19,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-const ESTADOS: RecetaEstado[] = ["PENDIENTE", "DISPENSADA", "ANULADA"];
+const ESTADOS: RecetaEstado[] = ["PENDIENTE", "PARCIAL", "DISPENSADA", "ANULADA"];
 
-export function RecetasView({ recetas, pacientes }: { recetas: Receta[]; pacientes: Paciente[] }) {
+export function RecetasView({
+  recetas,
+  pacientes,
+  puedeEmitir,
+}: {
+  recetas: Receta[];
+  pacientes: Paciente[];
+  puedeEmitir: boolean;
+}) {
   const [estado, setEstado] = useState("TODOS");
   const [pacienteId, setPacienteId] = useState("TODOS");
 
@@ -113,10 +121,12 @@ export function RecetasView({ recetas, pacientes }: { recetas: Receta[]; pacient
         title="Recetas médicas"
         description="Emite, revisa y da seguimiento a las recetas de los pacientes."
         actions={
-          <ButtonLink href="/recetas/nueva">
-            <ClipboardPlus className="size-4" />
-            Nueva receta
-          </ButtonLink>
+          puedeEmitir ? (
+            <ButtonLink href="/recetas/nueva">
+              <ClipboardPlus className="size-4" />
+              Nueva receta
+            </ButtonLink>
+          ) : null
         }
       />
 

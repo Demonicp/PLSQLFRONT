@@ -168,7 +168,12 @@ export function FarmaciaView({
                 No hay recetas pendientes. El inventario está al día.
               </p>
             ) : (
-              recetasPendientes.map((receta) => (
+              recetasPendientes.map((receta) => {
+                const pendientes = receta.items.reduce(
+                  (total, item) => total + item.cantidadPendiente,
+                  0
+                );
+                return (
                 <div key={receta.id} className="rounded-xl border border-border/70 p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -183,6 +188,12 @@ export function FarmaciaView({
                   <p className="mt-2 text-xs text-muted-foreground">
                     Emitida el {formatDayNumber(receta.fechaEmision)} {formatMonth(receta.fechaEmision)}
                   </p>
+                  {pendientes > 0 ? (
+                    <p className="mt-1 text-xs font-medium text-orange-700">
+                      {pendientes} unidad{pendientes === 1 ? "" : "es"} pendiente
+                      {pendientes === 1 ? "" : "s"}
+                    </p>
+                  ) : null}
                   <div className="mt-2 flex gap-2">
                     <ButtonLink href={`/recetas/${receta.id}`} size="sm"
                       variant="outline"
@@ -192,7 +203,8 @@ export function FarmaciaView({
                     <DispensarButton recetaId={receta.id} />
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </CardContent>
         </Card>

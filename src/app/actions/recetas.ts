@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getRepository } from "@/lib/data";
 import { requireRol } from "@/lib/auth/dal";
-import type { ActionResult, NuevaRecetaInput } from "@/lib/domain/types";
+import type { ActionResult, AnularRecetaInput, NuevaRecetaInput } from "@/lib/domain/types";
 
 const recetaSchema = z.object({
   historiaId: z.number().int().positive(),
@@ -17,6 +17,11 @@ const recetaSchema = z.object({
       })
     )
     .min(1, "Agrega al menos un medicamento."),
+});
+
+const anularRecetaSchema = z.object({
+  recetaId: z.number().int().positive(),
+  motivo: z.string().max(300).optional(),
 });
 
 function refreshRecetas(id?: number): void {
@@ -45,7 +50,10 @@ export async function crearRecetaAction(input: NuevaRecetaInput): Promise<Action
       }
     }
 
-    const receta = await getRepository().crearReceta(parsed.data);
+    const receta = await getRepository().crearReceta({
+      ...parsed.data,
+      medicoId: sesion.rol === "MEDICO" ? sesion.idEntidad : undefined,
+    });
     refreshRecetas(receta.id);
     return { ok: true, message: "Receta emitida correctamente.", id: receta.id };
   } catch (error) {
@@ -57,19 +65,71 @@ export async function crearRecetaAction(input: NuevaRecetaInput): Promise<Action
 }
 
 export async function dispensarRecetaAction(recetaId: number): Promise<ActionResult> {
-  await requireRol(["ADMIN", "FARMACEUTICO"]);
+  const sesion = await requireRol(["ADMIN", "FARMACEUTICO"]);
   if (!Number.isInteger(recetaId) || recetaId <= 0) {
     return { ok: false, message: "Receta no válida." };
   }
 
   try {
-    await getRepository().dispensarReceta(recetaId);
+    await getRepository().dispensarReceta(recetaId, sesion.idEntidad);
+    const receta = await getRepository().getReceta(recetaId);
+    const pendientes =
+      receta?.items.reduce((total, item) => total + item.cantidadPendiente, 0) ?? 0;
+
+    let message = "Receta procesada.";
+    if (receta?.estado === "DISPENSADA") {
+      message = "Receta dispensada completamente.";
+    } else if (receta?.estado === "PARCIAL") {
+      const unidades =
+        pendientes === 1 ? "1 unidad pendiente" : `${pendientes} unidades pendientes`;
+      message = `Receta dispensada parcialmente. Quedan ${unidades}.`;
+    } else if (receta?.estado === "ANULADA") {
+      message = "La receta está anulada.";
+    }
+
     refreshRecetas(recetaId);
-    return { ok: true, message: "Receta dispensada. El inventario fue actualizado.", id: recetaId };
+    return { ok: true, message, id: recetaId };
   } catch (error) {
     return {
       ok: false,
       message: error instanceof Error ? error.message : "No se pudo dispensar la receta.",
+    };
+  }
+}
+
+export async function anularRecetaAction(input: AnularRecetaInput): Promise<ActionResult> {
+  const sesion = await requireRol(["ADMIN", "MEDICO"]);
+  const parsed = anularRecetaSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, message: "No se pudo identificar la receta." };
+  }
+
+  try {
+    const receta = await getRepository().getReceta(parsed.data.recetaId);
+    if (!receta) {
+      return { ok: false, message: "No se encontró la receta." };
+    }
+    if (receta.estado !== "PENDIENTE" && receta.estado !== "PARCIAL") {
+      return { ok: false, message: "La receta ya fue dispensada o anulada." };
+    }
+    if (sesion.rol === "MEDICO" && receta.medicoId !== sesion.idEntidad) {
+      return { ok: false, message: "Solo puedes anular tus propias recetas." };
+    }
+
+    await getRepository().anularReceta(parsed.data.recetaId, {
+      motivo: parsed.data.motivo,
+      medicoId: sesion.rol === "MEDICO" ? sesion.idEntidad : undefined,
+    });
+    refreshRecetas(parsed.data.recetaId);
+    return {
+      ok: true,
+      message: "Receta anulada correctamente.",
+      id: parsed.data.recetaId,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : "No se pudo anular la receta.",
     };
   }
 }

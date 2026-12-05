@@ -36,7 +36,7 @@ export function DispensarButton({ recetaId }: { recetaId: number }) {
         open={open}
         onOpenChange={setOpen}
         title="Dispensar receta"
-        description="Se descontará el stock de cada medicamento y la receta pasará a estado Dispensada. Esta acción no se puede deshacer."
+        description="Se descontará el stock disponible. Si no alcanza para todos los medicamentos, la receta quedará Parcial y podrás completarla cuando llegue stock."
         confirmLabel="Confirmar dispensación"
         loading={pending}
         onConfirm={handleDispensar}

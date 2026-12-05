@@ -1,7 +1,8 @@
 # MediCitas · Arquitectura del frontend
 
 Aplicación web del proyecto de citas médicas. Consume el backend PL/SQL de Oracle (paquetes
-`PKG_SEGURIDAD` y `PKG_CITAS`) y también funciona sin base de datos con datos simulados.
+`PKG_SEGURIDAD`, `PKG_CITAS`, `PKG_HISTORIA` y `PKG_FARMACIA`) y también funciona sin base de datos
+con datos simulados.
 
 ---
 
@@ -111,16 +112,17 @@ src/
 | --- | --- | --- |
 | `ADMIN` | `/` | todo |
 | `RECEPCION` | `/citas` | agendas, citas, pacientes, médicos, cancelación masiva |
-| `MEDICO` | `/citas` | sus agendas, citas, consultas, historias, recetas y pacientes |
-| `PACIENTE` | `/citas` | sus citas, historias y recetas |
-| `FARMACEUTICO` | `/farmacia` | farmacia y recetas |
+| `MEDICO` | `/citas` | sus agendas, citas, consultas, historias, recetas (emite y anula las suyas) y pacientes |
+| `PACIENTE` | `/citas` | sus citas, historias y recetas (solo consulta) |
+| `FARMACEUTICO` | `/farmacia` | farmacia y recetas (dispensa parcial/completa) |
 | `AUDITOR` | `/auditoria` | reportes, auditoría y seguridad (lectura) |
 
 **Alcance de datos por identidad:** `PACIENTE`, `MEDICO` y `FARMACEUTICO` usan `sesion.idEntidad`
 para filtrar las lecturas (citas, historias, recetas, agendas, pacientes, dashboard). Las acciones
-también validan propiedad: un paciente solo agenda/cancela para sí, un médico solo sobre su agenda y
-sus consultas/recetas, y recepción/admin pueden operar sobre cualquiera. No se confía en los IDs que
-envía el formulario.
+también validan propiedad: un paciente solo agenda/cancela para sí y consulta sus recetas; un médico
+solo opera sobre su agenda, sus consultas y sus recetas (incluida la anulación); el farmacéutico
+dispensa parcial o completamente; recepción/admin pueden operar sobre cualquiera. No se confía en los
+IDs que envía el formulario.
 
 ---
 
@@ -277,7 +279,8 @@ el texto del valor seleccionado; si no, muestran el ID. Ejemplo:
 | Cita `PROGRAMADA` | `3`, `23` |
 | Cita `COMPLETADA` | `4` |
 | Cita `CANCELADA` | `5`, `24` |
-| Receta `PENDIENTE` | `29`, `30` (detalle `33`, `34`) |
+| Receta `PENDIENTE` | `29` (detalle `33`) |
+| Receta `PARCIAL` | `30` (detalle `34`) |
 | Receta `DISPENSADA` | `31` (detalle `35`) |
 | Receta `ANULADA` | `32` (detalle `36`) |
 

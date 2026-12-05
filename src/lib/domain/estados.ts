@@ -20,12 +20,14 @@ export const CITA_ESTADO_DOT: Record<CitaEstado, string> = {
 
 export const RECETA_ESTADO_LABEL: Record<RecetaEstado, string> = {
   PENDIENTE: "Pendiente",
+  PARCIAL: "Parcial",
   DISPENSADA: "Dispensada",
   ANULADA: "Anulada",
 };
 
 export const RECETA_ESTADO_CLASS: Record<RecetaEstado, string> = {
   PENDIENTE: "border-amber-200 bg-amber-50 text-amber-700",
+  PARCIAL: "border-orange-200 bg-orange-50 text-orange-700",
   DISPENSADA: "border-teal-200 bg-teal-50 text-teal-700",
   ANULADA: "border-slate-200 bg-slate-50 text-slate-600",
 };
@@ -65,6 +67,7 @@ export function citaEstadoToDb(estado: CitaEstado): number {
 }
 
 export function recetaEstadoFromDb(id: number): RecetaEstado {
+  if (id === 30 || id === 34) return "PARCIAL";
   if (id === 31 || id === 35) return "DISPENSADA";
   if (id === 32 || id === 36) return "ANULADA";
   return "PENDIENTE";

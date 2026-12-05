@@ -6,7 +6,7 @@ Aplicación web para la gestión de citas médicas del proyecto **PL/SQL** (Orac
 
 - Node.js 24.x
 - pnpm 11.x (**solo pnpm**: no usar npm, npx, yarn ni bun)
-- Oracle XE local con el esquema `PROYECTOPLSQL` (login por roles y módulo de citas real)
+- Oracle XE local con el esquema `PROYECTOPLSQL` (login por roles, citas, consultas y recetas reales)
 
 ## Arranque
 
@@ -33,7 +33,7 @@ Abre [http://localhost:3000](http://localhost:3000).
 | `DATA_SOURCE` | `mock` (por defecto) / `oracle` | Origen de los datos |
 
 - **mock**: datos simulados en memoria (`src/lib/data/mock/`). Todas las acciones funcionan y se registran en auditoría. El estado se restablece al recargar el servidor o desde el menú de usuario → *Reiniciar datos demo*.
-- **oracle**: datos reales. Login por roles y citas (HU01/HU02) llaman a `PKG_SEGURIDAD` y `PKG_CITAS`; consultas, recetas y cancelación masiva aún no tienen paquete y muestran un error amigable.
+- **oracle**: datos reales. Login, citas, consultas y recetas llaman a `PKG_SEGURIDAD`, `PKG_CITAS`, `PKG_HISTORIA` y `PKG_FARMACIA`. Las recetas se dispensan parcial o completamente y descuentan stock; la cancelación masiva aún no tiene paquete.
 
 Configura las variables copiando el archivo de ejemplo:
 
@@ -70,8 +70,8 @@ En modo `mock`: `admin.demo`, `medico.demo`, `paciente.demo`, `farmaceutico.demo
 | `/agendas` | Bloques de jornada y cupos de 1.5 h por día |
 | `/consultas`, `/consultas/nueva` | Registro de consultas |
 | `/historias`, `/historias/[id]` | Historias clínicas y su detalle |
-| `/recetas`, `/recetas/nueva`, `/recetas/[id]` | Prescripciones médicas |
-| `/farmacia` | Inventario y dispensación de recetas |
+| `/recetas`, `/recetas/nueva`, `/recetas/[id]` | Prescripciones: emitir, dispensar parcial/completa y anular |
+| `/farmacia` | Inventario, dispensación parcial/completa y alertas de stock |
 | `/pacientes`, `/medicos` | Directorios |
 | `/reportes` | Indicadores con rango de fechas |
 | `/auditoria` | Trazabilidad de acciones |
@@ -126,4 +126,5 @@ docs/
 
 Los scripts viven en `../PLSQLBACK` (`01_ddl`, `02_paquetes`, `03_procedimientos`, `04_triggers`,
 `05_datos`, `99_pruebas`). Orden de despliegue: `CreacioProyecto.sql` → `02_secuencias.sql` →
-`PRO_REG_AUDITORIA` → `PKG_SEGURIDAD` → `PKG_CITAS` → triggers → `datos.sql` → pruebas.
+`PRO_REG_AUDITORIA` → `PKG_SEGURIDAD` → `PKG_CITAS` → `PKG_HISTORIA` → `PKG_FARMACIA` →
+triggers (incluye HU06) → `datos.sql` + `03_medicamentos.sql` + `04_historias_recetas.sql` → pruebas.

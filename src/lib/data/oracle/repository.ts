@@ -31,6 +31,7 @@ import type {
   Medicamento,
   Medico,
   NuevaCitaInput,
+  NuevaRecetaInput,
   Paciente,
   PacienteFiltros,
   Receta,
@@ -54,6 +55,18 @@ function friendlyOracleError(error: unknown): string {
     return "Solo se puede registrar la consulta de una cita Programada o Confirmada.";
   }
   if (message.includes("ORA-20034")) return "La cita ya tiene una historia clínica registrada.";
+  if (message.includes("ORA-20040")) return "La historia clínica no existe.";
+  if (message.includes("ORA-20041")) return "Solo puedes emitir recetas de tus consultas.";
+  if (message.includes("ORA-20042")) return "Esta historia ya tiene una receta asociada.";
+  if (message.includes("ORA-20043")) return "Agrega al menos un medicamento a la receta.";
+  if (message.includes("ORA-20044")) return "Las cantidades deben ser mayores a cero.";
+  if (message.includes("ORA-20045")) return "Uno de los medicamentos no existe.";
+  if (message.includes("ORA-20047")) return "La receta indicada no existe.";
+  if (message.includes("ORA-20048")) return "La receta ya fue dispensada o anulada.";
+  if (message.includes("ORA-20051")) return "El farmacéutico no existe.";
+  if (message.includes("ORA-20052")) return "La receta indicada no existe.";
+  if (message.includes("ORA-20053")) return "La receta ya fue dispensada o anulada.";
+  if (message.includes("ORA-20054")) return "Solo puedes anular tus propias recetas.";
   if (message.includes("ORA-20001")) return "Usuario o contraseña incorrectos.";
   if (message.includes("ORA-20002")) return "Usuario bloqueado. Contacta al administrador.";
   if (message.includes("ORA-20003")) return "Usuario inactivo. Contacta al administrador.";
@@ -237,7 +250,7 @@ async function getItemsForRecetas(recetaIds: number[]): Promise<Map<number, Rece
 
 function writeUnavailable(): never {
   throw new Error(
-    "El modo Oracle está configurado para lecturas. Las escrituras requieren los paquetes PL/SQL del backend, que aún no están implementados. Cambia DATA_SOURCE=mock para simular acciones."
+    "Esta operación aún no tiene paquete PL/SQL en modo Oracle (por ejemplo, cancelación masiva o reset de demo). Cambia DATA_SOURCE=mock para simularla."
   );
 }
 
@@ -610,6 +623,7 @@ export const oracleRepository: AppRepository = {
     if (filtros?.estado) {
       const estadoMap: Record<string, number[]> = {
         PENDIENTE: [29, 30],
+        PARCIAL: [30],
         DISPENSADA: [31],
         ANULADA: [32],
       };
@@ -935,12 +949,68 @@ export const oracleRepository: AppRepository = {
     }
   },
 
-  async crearReceta(): Promise<Receta> {
-    return writeUnavailable();
+  async crearReceta(input: NuevaRecetaInput): Promise<Receta> {
+    try {
+      const result = await withOracleConnection((connection) =>
+        connection.execute(
+          `BEGIN PKG_FARMACIA.PRO_EMITIR_RECETA(:historia, :items, :medico, :actor, :id); END;`,
+          {
+            historia: input.historiaId,
+            items: JSON.stringify(input.items),
+            medico: input.medicoId ?? null,
+            actor: "web",
+            id: { dir: BIND_OUT, type: NUMBER },
+          }
+        )
+      );
+
+      const out = result.outBinds as { id?: number };
+      const receta = out.id ? await this.getReceta(Number(out.id)) : null;
+      if (!receta) {
+        throw new Error("La receta se creó pero no se pudo recuperar.");
+      }
+      return receta;
+    } catch (error) {
+      throw new Error(friendlyOracleError(error));
+    }
   },
 
-  async dispensarReceta(): Promise<void> {
-    writeUnavailable();
+  async dispensarReceta(id: number, idFarmaceutico?: number): Promise<void> {
+    try {
+      await withOracleConnection((connection) =>
+        connection.execute(
+          `BEGIN PKG_FARMACIA.PRO_DISPENSAR_RECETA(:id, :farmaceutico, :actor); END;`,
+          {
+            id,
+            farmaceutico: idFarmaceutico ?? null,
+            actor: "web",
+          }
+        )
+      );
+    } catch (error) {
+      throw new Error(friendlyOracleError(error));
+    }
+  },
+
+  async anularReceta(
+    id: number,
+    opciones?: { motivo?: string; medicoId?: number }
+  ): Promise<void> {
+    try {
+      await withOracleConnection((connection) =>
+        connection.execute(
+          `BEGIN PKG_FARMACIA.PRO_ANULAR_RECETA(:id, :motivo, :medico, :actor); END;`,
+          {
+            id,
+            motivo: opciones?.motivo ?? null,
+            medico: opciones?.medicoId ?? null,
+            actor: "web",
+          }
+        )
+      );
+    } catch (error) {
+      throw new Error(friendlyOracleError(error));
+    }
   },
 
   async resetDemo(): Promise<void> {

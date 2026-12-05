@@ -2,7 +2,7 @@ export type DataSource = "mock" | "oracle";
 
 export type CitaEstado = "PROGRAMADA" | "COMPLETADA" | "CANCELADA";
 export type AgendaEstado = "DISPONIBLE" | "OCUPADA" | "BLOQUEADA";
-export type RecetaEstado = "PENDIENTE" | "DISPENSADA" | "ANULADA";
+export type RecetaEstado = "PENDIENTE" | "PARCIAL" | "DISPENSADA" | "ANULADA";
 export type StockEstado = "OK" | "BAJO" | "AGOTADO";
 
 export type RolPreview =
@@ -226,6 +226,12 @@ export interface RecetaItemInput {
 export interface NuevaRecetaInput {
   historiaId: number;
   items: RecetaItemInput[];
+  medicoId?: number;
+}
+
+export interface AnularRecetaInput {
+  recetaId: number;
+  motivo?: string;
 }
 
 export interface DashboardData {
@@ -288,7 +294,8 @@ export interface AppRepository {
   getRecetas(filtros?: RecetaFiltros): Promise<Receta[]>;
   getReceta(id: number): Promise<Receta | null>;
   crearReceta(input: NuevaRecetaInput): Promise<Receta>;
-  dispensarReceta(id: number): Promise<void>;
+  dispensarReceta(id: number, idFarmaceutico?: number): Promise<void>;
+  anularReceta(id: number, opciones?: { motivo?: string; medicoId?: number }): Promise<void>;
   getMedicamentos(): Promise<Medicamento[]>;
   getAuditoria(filtros?: AuditoriaFiltros): Promise<Auditoria[]>;
   getReportes(
