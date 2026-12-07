@@ -33,7 +33,7 @@ Abre [http://localhost:3000](http://localhost:3000).
 | `DATA_SOURCE` | `mock` (por defecto) / `oracle` | Origen de los datos |
 
 - **mock**: datos simulados en memoria (`src/lib/data/mock/`). Todas las acciones funcionan y se registran en auditoría. El estado se restablece al recargar el servidor o desde el menú de usuario → *Reiniciar datos demo*.
-- **oracle**: datos reales. Login, citas, consultas y recetas llaman a `PKG_SEGURIDAD`, `PKG_CITAS`, `PKG_HISTORIA` y `PKG_FARMACIA`. Las recetas se dispensan parcial o completamente y descuentan stock; la cancelación masiva aún no tiene paquete.
+- **oracle**: datos reales. Login, citas, consultas, recetas y cancelación masiva llaman a `PKG_SEGURIDAD`, `PKG_CITAS`, `PKG_HISTORIA` y `PKG_FARMACIA`. Las recetas se dispensan parcial o completamente y descuentan stock; la cancelación masiva (HU09) es solo para `ADMIN`.
 
 Configura las variables copiando el archivo de ejemplo:
 
@@ -66,7 +66,7 @@ En modo `mock`: `admin.demo`, `medico.demo`, `paciente.demo`, `farmaceutico.demo
 | `/` | Dashboard con KPIs, gráficas y alertas |
 | `/login` | Inicio de sesión por roles |
 | `/citas`, `/citas/nueva` | Gestión y agendado por hora de inicio (citas de 1.5 h) |
-| `/citas/cancelacion-masiva` | Cancelar todas las citas de un médico en una fecha |
+| `/citas/cancelacion-masiva` | Cancelar todas las citas de un médico en una fecha (solo `ADMIN`) |
 | `/agendas` | Bloques de jornada y cupos de 1.5 h por día |
 | `/consultas`, `/consultas/nueva` | Registro de consultas |
 | `/historias`, `/historias/[id]` | Historias clínicas y su detalle |

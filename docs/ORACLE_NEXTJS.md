@@ -79,7 +79,7 @@ DATA_SOURCE=mock
 | Detalle de cita / historia / receta | ✅ | ✅ |
 | Crear cita (HU01) | ✅ | ✅ `PKG_CITAS.PRO_RESERVAR_CITA` |
 | Cancelar cita (HU02) | ✅ | ✅ `PKG_CITAS.PRO_CANCELAR_CITA` |
-| Cancelación masiva | ✅ | ❌ pendiente (HU09) |
+| Cancelación masiva (HU09, solo ADMIN) | ✅ | ✅ `PKG_CITAS.PRO_CANCELAR_CITAS_MEDICO` |
 | Registrar consulta (HU03) | ✅ | ✅ `PKG_HISTORIA.PRO_REGISTRAR_CONSULTA` |
 | Emitir receta (HU05) | ✅ | ✅ `PKG_FARMACIA.PRO_EMITIR_RECETA` |
 | Dispensar receta parcial/completa (HU05) | ✅ | ✅ `PKG_FARMACIA.PRO_DISPENSAR_RECETA` |
@@ -87,8 +87,8 @@ DATA_SOURCE=mock
 | Alerta de stock mínimo (HU06) | ✅ | ✅ `TRG_ALERTA_STOCK` |
 | Auditoría | ✅ | ✅ (lectura de `LOG_AUDITORIA`) |
 
-El login, las citas, las consultas y las recetas están implementados en PL/SQL. La única función
-pendiente es la cancelación masiva (HU09).
+El login, las citas, las consultas, las recetas y la cancelación masiva están implementados en
+PL/SQL. La cancelación masiva es solo para `ADMIN`.
 
 ## 6. Tablas utilizadas
 

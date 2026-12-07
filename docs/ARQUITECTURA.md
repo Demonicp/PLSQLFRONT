@@ -111,11 +111,14 @@ src/
 | Rol | Home | Acceso principal |
 | --- | --- | --- |
 | `ADMIN` | `/` | todo |
-| `RECEPCION` | `/citas` | agendas, citas, pacientes, médicos, cancelación masiva |
+| `RECEPCION` | `/citas` | agendas, citas, pacientes, médicos |
 | `MEDICO` | `/citas` | sus agendas, citas, consultas, historias, recetas (emite y anula las suyas) y pacientes |
 | `PACIENTE` | `/citas` | sus citas, historias y recetas (solo consulta) |
 | `FARMACEUTICO` | `/farmacia` | farmacia y recetas (dispensa parcial/completa) |
 | `AUDITOR` | `/auditoria` | reportes, auditoría y seguridad (lectura) |
+
+> La cancelación masiva (`/citas/cancelacion-masiva`) es exclusiva de `ADMIN`; el paquete
+> `PKG_CITAS.PRO_CANCELAR_CITAS_MEDICO` también valida el actor contra `TBL_USUARIOS`.
 
 **Alcance de datos por identidad:** `PACIENTE`, `MEDICO` y `FARMACEUTICO` usan `sesion.idEntidad`
 para filtrar las lecturas (citas, historias, recetas, agendas, pacientes, dashboard). Las acciones

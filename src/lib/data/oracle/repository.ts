@@ -49,6 +49,13 @@ function friendlyOracleError(error: unknown): string {
   if (message.includes("ORA-20011")) return "La agenda seleccionada ya no existe.";
   if (message.includes("ORA-20012")) return "La cita indicada no existe.";
   if (message.includes("ORA-20013")) return "No se puede cancelar esta cita.";
+  if (message.includes("ORA-20014")) return "El paciente indicado no existe.";
+  if (message.includes("ORA-20015")) return "La hora no es válida o no está alineada a 90 minutos.";
+  if (message.includes("ORA-20016")) return "El médico ya tiene una cita en ese horario.";
+  if (message.includes("ORA-20017")) return "El médico indicado no existe.";
+  if (message.includes("ORA-20018")) {
+    return "Solo un administrador puede ejecutar la cancelación masiva.";
+  }
   if (message.includes("ORA-20030")) return "El ID de la cita es obligatorio.";
   if (message.includes("ORA-20031")) return "El diagnóstico es obligatorio.";
   if (message.includes("ORA-20032")) return "La cita indicada no existe.";
