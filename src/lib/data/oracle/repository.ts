@@ -21,6 +21,7 @@ import type {
   Auditoria,
   AuditoriaFiltros,
   CancelarCitaInput,
+  CancelarCitasInput,
   Cita,
   CitaFiltros,
   ConsultaInput,
@@ -912,8 +913,25 @@ export const oracleRepository: AppRepository = {
     }
   },
 
-  async cancelarCitas(): Promise<number> {
-    return writeUnavailable();
+  async cancelarCitas(input: CancelarCitasInput): Promise<number> {
+    try {
+      const result = await withOracleConnection((connection) =>
+        connection.execute(
+          `BEGIN PKG_CITAS.PRO_CANCELAR_CITAS_MEDICO(:medico, TO_DATE(:fecha, 'YYYY-MM-DD'), :motivo, :actor, :total); END;`,
+          {
+            medico: input.medicoId,
+            fecha: input.fecha,
+            motivo: input.motivo ?? null,
+            actor: input.actor ?? "ADMIN",
+            total: { dir: BIND_OUT, type: NUMBER },
+          }
+        )
+      );
+      const out = result.outBinds as { total?: number };
+      return Number(out.total ?? 0);
+    } catch (error) {
+      throw new Error(friendlyOracleError(error));
+    }
   },
 
   async registrarConsulta(input: ConsultaInput): Promise<Historia> {

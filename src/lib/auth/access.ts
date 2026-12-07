@@ -17,7 +17,7 @@ export const ROUTE_ROLES: Record<string, RolSesion[]> = {
   "/agendas": ["ADMIN", "MEDICO", "RECEPCION"],
   "/citas": ["ADMIN", "MEDICO", "RECEPCION", "PACIENTE"],
   "/citas/nueva": ["ADMIN", "MEDICO", "RECEPCION", "PACIENTE"],
-  "/citas/cancelacion-masiva": ["ADMIN", "RECEPCION"],
+  "/citas/cancelacion-masiva": ["ADMIN"],
   "/consultas": ["ADMIN", "MEDICO"],
   "/consultas/nueva": ["ADMIN", "MEDICO"],
   "/historias": ["ADMIN", "MEDICO", "PACIENTE"],

@@ -104,7 +104,7 @@ export const NAV_GROUPS: NavGroup[] = [
         href: "/citas/cancelacion-masiva",
         label: "Cancelación masiva",
         icon: CalendarX2,
-        roles: ["ADMIN", "RECEPCION"],
+        roles: ["ADMIN"],
       },
     ],
   },

@@ -208,6 +208,7 @@ export interface CancelarCitasInput {
   medicoId: number;
   fecha: string;
   motivo?: string;
+  actor?: string;
 }
 
 export interface ConsultaInput {

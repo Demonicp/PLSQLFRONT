@@ -106,14 +106,14 @@ export async function cancelarCitaAction(input: CancelarCitaInput): Promise<Acti
 }
 
 export async function cancelarCitasAction(input: CancelarCitasInput): Promise<ActionResult> {
-  await requireRol(["ADMIN", "RECEPCION"]);
+  const sesion = await requireRol(["ADMIN"]);
   const parsed = cancelarCitasSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, message: "Revisa el médico y la fecha seleccionados." };
   }
 
   try {
-    const total = await getRepository().cancelarCitas(parsed.data);
+    const total = await getRepository().cancelarCitas({ ...parsed.data, actor: sesion.usuario });
     refreshCitas();
     return {
       ok: true,
